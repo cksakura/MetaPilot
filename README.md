@@ -106,3 +106,11 @@ A normal open-search run writes `<output_directory>/opensearch_MAG_search/`.
 DIA Marker, DIA Seed, DIA Target, and DIA Real-Time follow the same genome-selection idea, with DIA-NN and a spectral library in place of the DDA stage-2 search. DDA MAG FragPipe and DDA MAG pFind are the closed-search forms of the DDA MAG workflow: marker search, genome selection, sample FASTA, then one closed search. DDA IGC searches a catalogue or a user database directly and does not select genomes.
 
 Closed DDA and the DIA modes are the right comparison when the question is what the open search adds. They do not discover a mass shift that was not declared as a variable modification.
+
+## License
+
+Copyright © 2026 Quadram Institute Bioscience.
+
+- **Open-source license:** MetaPilot source code is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)). Under AGPL-3.0, it is free to use, study, modify, and redistribute for academic and open-source purposes; derivative works distributed or offered over a network (e.g., SaaS/cloud platforms) must also be released under AGPL-3.0.
+- **Commercial license:** Organizations wishing to incorporate MetaPilot into proprietary software or offer commercial services without AGPL-3.0 copyleft obligations may obtain a separate commercial license from **Quadram Institute Bioscience** (contact: `kai.cheng@quadram.ac.uk`).
+- **Third-party software:** External tools orchestrated by MetaPilot (such as FragPipe/MSFragger, DIA-NN, pFind, Sage, MaxQuant, FlashLFQ, and DeepDetect) are governed by their own respective licenses. Included PRIDE `spectracluster` components (`uk.ac.ebi.pride.spectracluster`) retain their original Apache License 2.0 notices.
