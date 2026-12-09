@@ -220,6 +220,8 @@ public class DDAMagFragPipeParameterIO extends BaseParameterIO {
 				JSONObject additionalParams = json.getJSONObject("additional_parameters");
 				params.setReduceDb(additionalParams.optBoolean("generate_sample_specific_db", true));
 				params.setSpectraCluster(additionalParams.optBoolean("spectra_clustering", false));
+				params.setIonquantNormalization(additionalParams.optBoolean("ionquant_normalization", true));
+				params.setIonquantMbr(additionalParams.optBoolean("ionquant_mbr", true));
 			}
 
 			// Set quantitative mode (default to label-free)
@@ -349,6 +351,8 @@ public class DDAMagFragPipeParameterIO extends BaseParameterIO {
 			additionalParams.put("open_search_marker_stage", params.isOpenSearchAtMarkerStage());
 			additionalParams.put("custom_basic_workflow_path", params.getCustomBasicWorkflowPath());
 			additionalParams.put("custom_combined_workflow_path", params.getCustomCombinedWorkflowPath());
+			additionalParams.put("ionquant_normalization", params.isIonquantNormalization());
+			additionalParams.put("ionquant_mbr", params.isIonquantMbr());
 			json.put("additional_parameters", additionalParams);
 			LOGGER.info("Added additional parameters - threads: {}, ms2_scan_mode: {}", params.getThreadCount(), params.getMs2ScanMode());
 

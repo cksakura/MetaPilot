@@ -14,8 +14,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import uk.ac.quadram.metapilot.core.fragpipe.FragpipeWorkflowFile;
 import uk.ac.quadram.metapilot.core.mag.MagResultLayoutUtil;
 import uk.ac.quadram.metapilot.core.opensearch.OpenSearchLayout;
+import uk.ac.quadram.metapilot.core.opensearch.OpenSearchSpectra;
 import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 
 /** final_summary.tsv's MS/MS count for runs started from mzML (no conversion folder). */
@@ -301,6 +303,40 @@ class OpenSearchSpectraSummaryTest {
 				new java.util.HashSet<>(Arrays.asList("PEPTIDEK")) };
 		DdaMagReportExportService.writeIdentificationSummary(combined, modeRoot, spectraDir, fileIdMap,
 				new int[] { identified }, sequences, null);
+	}
+
+	@Test
+	void fragPipeVendorRunCountsTheUncalibratedMzml() throws Exception {
+		File data = new File(tmp, "data");
+		assertTrue(data.mkdirs());
+		File d = new File(data, "S1.d");
+		assertTrue(d.mkdirs());
+		mzml(data, "S1_uncalibrated.mzML", 4);
+		File resultRoot = new File(tmp, "fragpipe_MAG_search");
+
+		assertTrue(OpenSearchSpectra.collectIfWritten(d, resultRoot));
+		File dir = MagFragPipeHeadlessRunner.prepareSpectraSummaryDir(resultRoot, null,
+				new String[] { d.getAbsolutePath() }, cb);
+
+		assertEquals(MagResultLayoutUtil.spectraDir(resultRoot), dir);
+		assertTrue(Files.readString(new File(dir, "ms2Count.txt").toPath()).contains("S1\t4"));
+	}
+
+	@Test
+	void uncalibratedMzmlFlagIsExplicit() throws Exception {
+		File wf = new File(tmp, "empty.workflow");
+		Files.writeString(wf.toPath(), "msfragger.run-msfragger=true\n");
+		FragpipeWorkflowFile on = FragpipeWorkflowFile.parse(wf.toPath());
+		MagFragPipeHeadlessRunner.setUncalibratedMzml(on, true);
+		FragpipeWorkflowFile off = FragpipeWorkflowFile.parse(wf.toPath());
+		MagFragPipeHeadlessRunner.setUncalibratedMzml(off, false);
+		File onFile = new File(tmp, "on.workflow");
+		File offFile = new File(tmp, "off.workflow");
+		on.write(onFile.toPath());
+		off.write(offFile.toPath());
+
+		assertTrue(Files.readString(onFile.toPath()).contains("msfragger.write_uncalibrated_mzml=true"));
+		assertTrue(Files.readString(offFile.toPath()).contains("msfragger.write_uncalibrated_mzml=false"));
 	}
 
 	@Test

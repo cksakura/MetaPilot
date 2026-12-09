@@ -1,5 +1,6 @@
 package uk.ac.quadram.metapilot.task.dia;
 
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.core.dia.DiaHostLibrarySupport;
 import uk.ac.quadram.metapilot.core.dia.PeptideListLibrarySupport;
 import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
@@ -378,7 +379,7 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 		diannPar.setExportDecoy(true);
 
 		diaNNTask.addTask(diannPar, diaLibSearchPar, combineParquetFile.getAbsolutePath(), initialSearchLibPaths);
@@ -388,6 +389,7 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 			logger.error(getTaskName() + ": Direct identification failed - parquet not created");
 			return false;
 		}
+		DiannReportedQuant.record(combinedFile, metaPar);
 		logger.info("Direct identification completed.");
 		return true;
 	}
@@ -443,10 +445,11 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 			}
 			initialSearchSeparate = true;
 			goodDiaFiles = goodList.toArray(new String[0]);
-			int maxConcurrent = DeepIterativeCommonSupport.computeMaxConcurrentTasks();
+			DeepIterativeCommonSupport.PoolDecision decision = DeepIterativeCommonSupport
+					.computeDeepPerFilePoolSizeHpc(goodDiaFiles.length, threadCount);
 			logger.info(getTaskName()
-					+ ": per-file parquets already exist from previous run; {} good files; rounds will use per-file search (max concurrent: {})",
-					goodDiaFiles.length, maxConcurrent);
+					+ ": per-file parquets already exist from previous run; {} good files; rounds will use per-file search (max concurrent: {}, threads each: {})",
+					goodDiaFiles.length, decision.poolSize, decision.perTaskThreads);
 			return true;
 		}
 
@@ -690,7 +693,7 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 		diannPar.setExportDecoy(true);
 
 		// Combined library from the iterative search, plus the host (standalone) libraries: DiaHostLibrarySupport.
@@ -704,6 +707,7 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 		if (finalLibs == null) {
 			return false;
 		}
+		DiannReportedQuant.prepare(combinedFile, metaPar, quan_pep_file, combineParquetFile, quan_pro_file);
 		if (!quan_pep_file.exists() || !combineParquetFile.exists()) {
 			diaNNTask.addTask(diannPar, diaLibSearchPar, combineParquetFile.getAbsolutePath(), finalLibs);
 			diaNNTask.run(diaFiles.length * 12);
@@ -714,6 +718,7 @@ public class DiaSeedCoreTask extends DiaMarkerCoreTask {
 			return false;
 		}
 		logger.info("Identification completed successfully");
+		DiannReportedQuant.record(combinedFile, metaPar);
 		return true;
 	}
 

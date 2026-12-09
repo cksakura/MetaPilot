@@ -1,5 +1,7 @@
 package uk.ac.quadram.metapilot.task.dia;
 
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
+
 import static uk.ac.quadram.metapilot.core.dia.DiaMagScoringService.IDX_P_EMP;
 import static uk.ac.quadram.metapilot.core.dia.DiaMagScoringService.IDX_Q_VALUE;
 import static uk.ac.quadram.metapilot.core.dia.DiaMagScoringService.IDX_S;
@@ -725,11 +727,12 @@ public class DiaMarkerCoreTask extends MetaDiaTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 		String[] finalLibs = finalSearchLibraries(combinedLibFile, combinedFile);
 		if (finalLibs == null) {
 			return false;
 		}
+		DiannReportedQuant.prepare(combinedFile, metaPar, quan_pep_file, combineParquetFile, quan_pro_file);
 		if (!quan_pep_file.exists() || !combineParquetFile.exists()) {
 			diannPar.setExportDecoy(true);
 			diaNNTask.addTask(diannPar, diaLibSearchPar, combineParquetFile.getAbsolutePath(), finalLibs);
@@ -743,6 +746,7 @@ public class DiaMarkerCoreTask extends MetaDiaTask {
 		logger.info("Identification completed successfully");
 		System.out.println(new SimpleDateFormat("MM_dd_yyyy_HH_mm_ss").format(new Date()) + "\t" + getTaskName()
 				+ ": identification finished");
+		DiannReportedQuant.record(combinedFile, metaPar);
 		return true;
 	}
 

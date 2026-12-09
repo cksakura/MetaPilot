@@ -80,6 +80,8 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 	private CheckBox acetyProNCheckBox;
 	private CheckBox phosphoSTYCheckBox;
 	private CheckBox kGGCheckBox;
+	private CheckBox intensityNormalizationCheckBox;
+	private CheckBox matchBetweenRunsCheckBox;
 
 	// Task management
 	private DiaMarkerCoreTask currentTask;
@@ -223,8 +225,10 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 		TitledPane workflowSection = createWorkflowSection();
 		TitledPane performanceSection = createPerformanceSection();
 		TitledPane genomeSelectionSection = createGenomeSelectionSection();
+		TitledPane quantificationSection = createQuantificationSection();
 		TitledPane modificationsSection = createModificationsSection();
-		leftColumn.getChildren().addAll(workflowSection, performanceSection, genomeSelectionSection, modificationsSection);
+		leftColumn.getChildren().addAll(workflowSection, performanceSection, genomeSelectionSection,
+				quantificationSection, modificationsSection);
 		VBox.setVgrow(modificationsSection, Priority.ALWAYS);
 		GridPane.setVgrow(leftColumn, Priority.ALWAYS);
 
@@ -387,7 +391,7 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 		paramGrid.add(new Region(), 1, 0); // placeholder for alignment
 
 		section.getChildren().addAll(paramGrid);
-		return ParameterSection.create("Genome Selection", section);
+		return ParameterSection.create("Genome selection", section);
 	}
 
 	private TitledPane createModificationsSection() {
@@ -431,6 +435,41 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 
 		section.getChildren().addAll(checkboxesBox);
 		return ParameterSection.create("Modifications", section);
+	}
+
+	private TitledPane createQuantificationSection() {
+		intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+		intensityNormalizationCheckBox.setSelected(true);
+		intensityNormalizationCheckBox.setTooltip(new Tooltip(
+				"Equalises each file's total intensity in the reported DIA-NN quantification search. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design. Library building and identification-only searches stay unchanged."));
+		intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+		matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+		matchBetweenRunsCheckBox.setSelected(true);
+		matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+				"Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run. This applies to the reported quantification search."));
+		matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+		return ParameterSection.create("Quantification",
+				new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox));
+	}
+
+	private void applyQuantificationFromUI(MetaParameterDiaMarker params) {
+		if (params == null) {
+			return;
+		}
+		params.setDiannNormalize(intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+		params.setDiannMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
+	}
+
+	private void applyQuantificationToUI(MetaParameterDiaMarker params) {
+		if (params == null) {
+			return;
+		}
+		if (intensityNormalizationCheckBox != null) {
+			intensityNormalizationCheckBox.setSelected(params.isDiannNormalize());
+		}
+		if (matchBetweenRunsCheckBox != null) {
+			matchBetweenRunsCheckBox.setSelected(params.isDiannMbr());
+		}
 	}
 
 	private Label createSectionTitle(String title) {
@@ -740,6 +779,7 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 			if (kGGCheckBox != null) {
 				params.setKGG(kGGCheckBox.isSelected());
 			}
+			applyQuantificationFromUI(params);
 
 			// Set genome selection strategy based on workflow
 			String workflow = workflowModeComboBox != null && workflowModeComboBox.getValue() != null
@@ -841,6 +881,7 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 			if (kGGCheckBox != null) {
 				params.setKGG(kGGCheckBox.isSelected());
 			}
+			applyQuantificationFromUI(params);
 
 			// Set genome selection strategy based on workflow (best effort for auto-save)
 			String workflow = workflowModeComboBox != null && workflowModeComboBox.getValue() != null
@@ -994,6 +1035,7 @@ public class MetaPilotDiaMarkerPanel extends AbstractWorkflowPanel<MetaParameter
 		if (kGGCheckBox != null) {
 			kGGCheckBox.setSelected(params.isKGG());
 		}
+		applyQuantificationToUI(params);
 
 		// Map stored genome selection strategy back to workflow combo (best effort)
 		if (workflowModeComboBox != null) {

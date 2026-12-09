@@ -5,7 +5,6 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.text.DecimalFormat;
@@ -22,6 +21,7 @@ import java.util.Locale;
 import uk.ac.quadram.metapilot.core.mag.MagGenomeSelectionService;
 import uk.ac.quadram.metapilot.core.mag.MagResultLayoutUtil;
 import uk.ac.quadram.metapilot.core.resources.MetaPilotResourceConfig;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.core.variant.PFindVariantCandidateSource;
 import uk.ac.quadram.metapilot.core.variant.PangenomeVariantCheck;
 import uk.ac.quadram.metapilot.core.variant.PangenomeVariantSettings;
@@ -34,6 +34,7 @@ import uk.ac.quadram.metapilot.dbSearch.pfind.PFindPsmReader;
 import uk.ac.quadram.metapilot.dbSearch.pfind.PFindResultReader;
 import uk.ac.quadram.metapilot.dbSearch.pfind.PFindTask;
 import uk.ac.quadram.metapilot.core.mod.IsobaricTag;
+import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqSettings;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqTask;
 import uk.ac.quadram.metapilot.task.dda.mag.par.DDAMagPfindParameters;
 import uk.ac.quadram.metapilot.task.io.par.MetaOpenPar;
@@ -115,8 +116,8 @@ public final class PfindMagSearchHeadlessRunner {
 		/** {@code func_def.db}; null skips functional annotation. */
 		public File funcDbFile;
 		/**
-		 * Raw files searched at the same time. 0 = one per 5 GB of physical memory,
-		 * as the GUI decides it.
+		 * Raw files searched at the same time. 0 = the memory and thread budget
+		 * (32 GB per search, at most 4). A larger value is lowered to that ceiling.
 		 */
 		public int parallelTasks;
 		public boolean generateHtmlReport = true;
@@ -176,6 +177,7 @@ public final class PfindMagSearchHeadlessRunner {
 		File[] sampleDirs;
 		String[] pf2Files;
 		int maxTaskCount;
+		int perTaskThreads;
 		String quanMode;
 
 		Run(Request req, ProgressCallback cb) {
@@ -330,7 +332,16 @@ public final class PfindMagSearchHeadlessRunner {
 				pf2Files[i] = new File(spectraDir, rawNames[i] + suffix + ".pf2").getAbsolutePath();
 			}
 
-			maxTaskCount = req.parallelTasks > 0 ? req.parallelTasks : memoryBasedTaskCount();
+			ExternalWorkBudget.Plan searchPlan = ExternalWorkBudget.pfindSearch(
+					ExternalWorkBudget.physicalMemoryBytes(), Math.max(1, params.getThreadCount()),
+					Math.max(1, rawFiles.length), req.parallelTasks);
+			maxTaskCount = searchPlan.parallelTasks;
+			perTaskThreads = searchPlan.perTaskThreads;
+			if (searchPlan.requestClamped) {
+				info("requested " + req.parallelTasks + " parallel pFind searches; using " + maxTaskCount
+						+ " (" + ExternalWorkBudget.PFIND_MIN_RAM_PER_TASK_GB + " GB per search, at most "
+						+ ExternalWorkBudget.PFIND_MAX_PARALLEL + ")");
+			}
 
 			info("result folder: " + resultRoot.getAbsolutePath());
 			info("raw files: " + rawFiles.length + " in " + rawDir.getAbsolutePath());
@@ -388,8 +399,10 @@ public final class PfindMagSearchHeadlessRunner {
 			if (toExtract.isEmpty()) {
 				info("spectra already converted in " + spectraDir.getAbsolutePath());
 			} else {
-				info("converting " + toExtract.size() + " raw file(s) to " + spectraDir.getAbsolutePath());
-				PFindTask converter = new PFindTask(pFindBin, Math.max(1, params.getThreadCount()));
+				int convertPool = ExternalWorkBudget.conversionProcesses(params.getThreadCount(), toExtract.size());
+				info("converting " + toExtract.size() + " raw file(s) to " + spectraDir.getAbsolutePath() + ", "
+						+ convertPool + " at a time");
+				PFindTask converter = new PFindTask(pFindBin, convertPool);
 				converter.extract(spectraDir.getAbsolutePath(), toExtract.toArray(new String[0]));
 				converter.run(toExtract.size());
 
@@ -400,9 +413,12 @@ public final class PfindMagSearchHeadlessRunner {
 					}
 				}
 				if (!retry.isEmpty()) {
-					info("no .pf2 for " + retry.size() + " file(s); retrying without pParse2Plus");
-					converter.extractWithoutPParse2Plus(spectraDir.getAbsolutePath(), retry.toArray(new String[0]));
-					converter.run(retry.size());
+					int retryPool = ExternalWorkBudget.conversionProcesses(params.getThreadCount(), retry.size());
+					info("no .pf2 for " + retry.size() + " file(s); retrying without pParse2Plus, " + retryPool
+							+ " at a time");
+					PFindTask retryConverter = new PFindTask(pFindBin, retryPool);
+					retryConverter.extractWithoutPParse2Plus(spectraDir.getAbsolutePath(), retry.toArray(new String[0]));
+					retryConverter.run(retry.size());
 				}
 
 				ArrayList<String> missing = new ArrayList<>();
@@ -720,14 +736,26 @@ public final class PfindMagSearchHeadlessRunner {
 
 		File quantify(File psms) throws IOException {
 			File lfq = new File(combinedDir, "QuantifiedPeptides.tsv");
-			if (hasContent(lfq)) {
-				info("label-free quantification already exists: " + lfq.getAbsolutePath());
+			boolean normalize = params.isFlashLfqNormalize();
+			boolean matchBetweenRuns = params.isFlashLfqMbr();
+			String mode = "normalisation " + (normalize ? "on" : "off") + ", match-between-runs "
+					+ (matchBetweenRuns ? "on" : "off");
+			if (hasContent(lfq) && FlashLfqSettings.choicesMatch(combinedDir, normalize, matchBetweenRuns)) {
+				info("label-free quantification already exists, " + mode + ": " + lfq.getAbsolutePath());
 			} else {
+				if (hasContent(lfq)) {
+					info("label-free quantification does not match " + mode + "; rerunning FlashLFQ");
+				}
+				info("running FlashLFQ, " + mode);
 				FlashLfqTask flashLfq = new FlashLfqTask(req.flashLfqExe.getAbsolutePath(), params.getThreadCount());
 				boolean ok = flashLfq.run(params.getMetadata(), psms.getAbsolutePath(), rawDir.getAbsolutePath(), true,
-						true);
+						normalize);
 				if (!ok || !hasContent(lfq)) {
 					throw new IOException("FlashLFQ label-free quantification failed; expected " + lfq.getAbsolutePath());
+				}
+				int removed = FlashLfqSettings.recordRun(lfq, normalize, matchBetweenRuns);
+				if (!matchBetweenRuns) {
+					info("match-between-runs off; removed " + removed + " MBR intensities");
 				}
 			}
 			if (!MetaConstants.isobaricLabel.equals(quanMode)) {
@@ -797,7 +825,8 @@ public final class PfindMagSearchHeadlessRunner {
 
 		PFindTask newSearchTask(int pool) {
 			PFindTask task = new PFindTask(pFindBin);
-			task.setTotalThread(params.getThreadCount() / pool + 1);
+			int threads = perTaskThreads > 0 ? perTaskThreads : Math.max(1, params.getThreadCount() / Math.max(1, pool));
+			task.setTotalThread(threads);
 			return task;
 		}
 
@@ -855,12 +884,6 @@ public final class PfindMagSearchHeadlessRunner {
 				+ MetaConstants.CID_ITMS);
 	}
 
-	/** One search per 5 GB of physical memory, at least one - the GUI's pFind setting. */
-	static int memoryBasedTaskCount() {
-		long gb = ((com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())
-				.getTotalMemorySize() / 1024L / 1024L / 1024L;
-		return (int) Math.max(1L, gb / 5L);
-	}
 
 	private static void copyLines(File in, PrintWriter out) throws IOException {
 		try (BufferedReader reader = new BufferedReader(new FileReader(in))) {

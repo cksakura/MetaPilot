@@ -101,8 +101,10 @@ public final class DeepIterativeCommonSupport {
 	public static final long DEFAULT_DIANN_RAM_PER_TASK_GB = 30L;
 
 	/**
-	 * Max concurrent DIA-NN tasks based on system RAM: totalRAM_GB / 30.
-	 * Each DIA-NN instance is budgeted at ~30 GB; this limits parallel tasks to avoid OOM.
+	 * Max concurrent DIA-NN tasks from physical RAM / 30, with no reserve and no
+	 * core cap. Workflows that start several DIA-NN processes use
+	 * {@link #computeDeepPerFilePoolSizeHpc(int, int)}, which also divides the
+	 * thread budget.
 	 */
 	public static int computeMaxConcurrentTasks() {
 		long totalMemoryGB = ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())

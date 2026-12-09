@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
 
 import org.apache.logging.log4j.Logger;
 
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.dbSearch.sage.SageTask;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqTask;
 import uk.ac.quadram.metapilot.core.mag.MagGenomeSelectionService;
@@ -442,11 +443,11 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 
 		} else {
 
-			// Use multiple threads for conversion
-			int threadCount = Math.min(filesToConvert.size(), magSageParams.getThreadCount());
+			int threadCount = ExternalWorkBudget.conversionProcesses(magSageParams.getThreadCount(),
+					filesToConvert.size());
 			ExecutorService executor = Executors.newFixedThreadPool(threadCount);
 
-			logger.info("Processing {} files using {} threads", filesToConvert.size(), threadCount);
+			logger.info("Processing {} files, {} conversions at a time", filesToConvert.size(), threadCount);
 
 			// Submit conversion/copy tasks
 			for (int fileIndex : filesToConvert) {
@@ -528,15 +529,24 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 		return true;
 	}
 
+	@Override
+	protected void setTaskCount() {
+		ExternalWorkBudget.Plan plan = sagePlan(Integer.MAX_VALUE);
+		this.maxTaskCount = plan.parallelTasks;
+		logger.info("Sage search budget: at most {} searches, {} threads each, detectedMemoryGb={}, budgetGb={}",
+				plan.parallelTasks, plan.perTaskThreads, plan.detectedMemoryGb, plan.budgetGb);
+	}
+
+	private ExternalWorkBudget.Plan sagePlan(int workItems) {
+		int threads = this.threadCount > 0 ? this.threadCount : 1;
+		return ExternalWorkBudget.sageSearch(ExternalWorkBudget.physicalMemoryBytes(), threads, workItems, 0);
+	}
+
 	/**
 	 * Perform high abundant database search using Sage
 	 */
 	private boolean separateSearchHap() {
 		logger.info("Starting separate search for high abundant database using Sage");
-
-		// Get thread configuration
-		int threadCount = magSageParams.getThreadCount();
-		logger.info("Thread configuration: {}", threadCount);
 
 		File hapFastaFile = this.magDb.getHapFastaFile(magSageParams.getGenomeSelectorMode());
 		if (hapFastaFile == null || !hapFastaFile.exists()) {
@@ -559,6 +569,11 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 		if (needNewSearch) {
 			logger.info("Found {} files requiring new search out of {} total files", filesNeedingSearch,
 					this.mzMLFiles.length);
+
+			ExternalWorkBudget.Plan plan = sagePlan(filesNeedingSearch);
+			sageTask.setTotalThread(plan.perTaskThreads);
+			logger.info("Sage marker search: {} at a time, {} threads each (thread budget {})", plan.parallelTasks,
+					plan.perTaskThreads, magSageParams.getThreadCount());
 
 			for (int i = 0; i < this.mzMLFiles.length; i++) {
 				File hapFile = new File(separateResultFolders[i], MARKER_SEARCH_DIR);
@@ -593,10 +608,8 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 			logger.info("Starting WatchService monitoring for high abundant database search");
 			startWatchServiceLoop(separateResultFolders, MARKER_SEARCH_DIR, filter, filesNeedingSearch, 10, 40);
 
-			// Calculate optimal thread pool based on RAM (1 thread per 16GB)
-			int threadPool = maxTaskCount > filesNeedingSearch ? filesNeedingSearch : maxTaskCount;
-			logger.info("Starting Sage execution with {} thread pool for {} tasks", threadPool, this.mzMLFiles.length);
-			sageTask.run(threadPool, separateResultFolders.length * 12);
+			logger.info("Starting Sage execution with {} searches at a time", plan.parallelTasks);
+			sageTask.run(plan.parallelTasks, separateResultFolders.length * 12);
 		} else {
 			logger.info("No new searches required, all results already exist");
 		}
@@ -762,6 +775,10 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 		}
 
 		if (taskCount > 0) {
+			ExternalWorkBudget.Plan plan = sagePlan(taskCount);
+			sageTask.setTotalThread(plan.perTaskThreads);
+			logger.info("Sage sample search: {} at a time, {} threads each (thread budget {})", plan.parallelTasks,
+					plan.perTaskThreads, magSageParams.getThreadCount());
 			for (int i = 0; i < this.mzMLFiles.length; i++) {
 				File mzMLFile = new File(mzMLFiles[i]);
 				File hapFile = new File(separateResultFolders[i], MARKER_SEARCH_DIR);
@@ -802,10 +819,8 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 			logger.info("Starting WatchService monitoring for sample-specific database search");
 			startWatchServiceLoop(separateResultFolders, SAMPLE_DB_SEARCH_DIR, filter, taskCount, 40, 65);
 
-			// Calculate optimal thread pool based on RAM (1 thread per 16GB)
-			int threadPool = maxTaskCount > taskCount ? taskCount : maxTaskCount;
-			logger.info("Starting Sage execution with {} thread pool for {} tasks", threadPool, taskCount);
-			sageTask.run(threadPool, this.separateResultFolders.length * 12);
+			logger.info("Starting Sage execution with {} searches at a time", plan.parallelTasks);
+			sageTask.run(plan.parallelTasks, this.separateResultFolders.length * 12);
 		}
 
 		// Clean and verify results
@@ -1135,6 +1150,7 @@ public class DDAMagSageTask extends MetaPilotMagTask {
 			// q-values are estimated against. See SageDecoyTags.
 			// Run Sage search against combined database
 			try {
+				sageTask.setTotalThread(Math.max(1, magSageParams.getThreadCount()));
 				sageTask.searchMzML(mzMLFiles, combinedFile.getAbsolutePath(), combinedFastaFile.getAbsolutePath(),
 						magSageParams, true);
 			} catch (Exception e) {

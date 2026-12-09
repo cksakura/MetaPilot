@@ -13,6 +13,7 @@ import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.task.dia.DiaLibSearchPar;
 import uk.ac.quadram.metapilot.task.dia.DiaRefinementMode;
 import uk.ac.quadram.metapilot.task.dia.par.MetaParameterDiaMarker;
@@ -379,6 +380,7 @@ public final class DiaMarkerHeadlessRunner {
         File hostParquet = resolveHostParquet(params, new File(resultDir, "host_library"), diannExe, cb, condaPrefix);
         String[] finalLibs = DiaHostLibrarySupport.finalSearchLibraries(combinedSpeclib, hostParquet, combinedDir,
                 libraryBuildPar(params), diannExe, cb, condaPrefix);
+        DiannReportedQuant.prepare(combinedDir, params, combinedParquet, prMatrix, pgMatrix);
         if (!combinedParquet.exists() || !prMatrix.exists() || !pgMatrix.exists()) {
             cb.onMessage("DIA Marker: running DIA-NN quant with combined library"
                     + (hostParquet != null ? " and the host library" : ""));
@@ -388,6 +390,7 @@ public final class DiaMarkerHeadlessRunner {
         if (!combinedParquet.exists()) throw new IOException("Combined quant did not produce: " + combinedParquet.getAbsolutePath());
         if (!prMatrix.exists()) throw new IOException("Combined quant did not produce: " + prMatrix.getAbsolutePath());
         if (!pgMatrix.exists()) throw new IOException("Combined quant did not produce: " + pgMatrix.getAbsolutePath());
+        DiannReportedQuant.record(combinedDir, params);
 
         // Post-analysis + TSV/report exports under resultDir (marker_focus / marker_comprehensive),
         // matching the Windows task layout.
@@ -519,7 +522,7 @@ public final class DiaMarkerHeadlessRunner {
         diannPar.setThreads(params.getThreadCount());
         diannPar.setMatrices(true);
         diannPar.setRelaxed_prot_inf(true);
-        diannPar.setReanalyse(true);
+        DiannReportedQuant.apply(diannPar, params);
         diannPar.setExportDecoy(true);
 
         DiaLibSearchPar libSearchPar = new DiaLibSearchPar();

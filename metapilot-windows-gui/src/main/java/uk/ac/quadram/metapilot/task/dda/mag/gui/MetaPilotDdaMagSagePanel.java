@@ -279,13 +279,15 @@ public class MetaPilotDdaMagSagePanel extends AbstractWorkflowPanel<DDAMagSagePa
 		leftColumn.setMinWidth(430);
 		TitledPane sageParamsSection = createSageParametersSection();
 		TitledPane enzymeSection = createEnzymeSection();
+		TitledPane genomeSelectionSection = createGenomeSelectionSection();
 		TitledPane additionalParamsSection = createAdditionalParametersSection();
 
 		// Create horizontal modifications panel with fixed mods (narrow) and variable
 		// mods (wider)
 		HBox modificationsPanel = createModificationsPanel();
 
-		leftColumn.getChildren().addAll(sageParamsSection, enzymeSection, additionalParamsSection, modificationsPanel);
+		leftColumn.getChildren().addAll(sageParamsSection, enzymeSection, genomeSelectionSection, additionalParamsSection,
+				modificationsPanel);
 		GridPane.setVgrow(leftColumn, Priority.ALWAYS);
 
 		// Right column: Quantitative Mode and Metadata Configuration
@@ -641,7 +643,26 @@ public class MetaPilotDdaMagSagePanel extends AbstractWorkflowPanel<DDAMagSagePa
 		VBox threadsBox = new VBox(5);
 		threadsBox.getChildren().addAll(threadsLabel, threadsComboBox);
 
-		Label genomeSelectorLabel = new Label("Genome Selection:");
+		paramGrid.add(threadsBox, 0, 0);
+
+		section.getChildren().addAll(paramGrid);
+		return ParameterSection.create("Additional Parameters", section);
+	}
+
+	private TitledPane createGenomeSelectionSection() {
+		GridPane paramGrid = new GridPane();
+		paramGrid.setHgap(15);
+		paramGrid.setVgap(8);
+
+		ColumnConstraints col1 = new ColumnConstraints();
+		col1.setMinWidth(150);
+		col1.setHgrow(Priority.ALWAYS);
+		ColumnConstraints col2 = new ColumnConstraints();
+		col2.setMinWidth(150);
+		col2.setHgrow(Priority.ALWAYS);
+		paramGrid.getColumnConstraints().addAll(col1, col2);
+
+		Label genomeSelectorLabel = new Label("Marker set");
 		genomeSelectorLabel.setStyle("-fx-font-weight: bold;");
 		genomeSelectorComboBox = new ComboBox<>(
 				FXCollections.observableArrayList(MagDbItem.MARKER2, MagDbItem.MARKER4));
@@ -722,13 +743,11 @@ public class MetaPilotDdaMagSagePanel extends AbstractWorkflowPanel<DDAMagSagePa
 		VBox genomeSelectionStrategyBox = new VBox(5);
 		genomeSelectionStrategyBox.getChildren().addAll(genomeSelectionStrategyLabel, genomeSelectionStrategyComboBox);
 
-		paramGrid.add(threadsBox, 0, 0);
-		paramGrid.add(genomeSelectionStrategyBox, 1, 0);
-		paramGrid.add(genomeSelectorBox, 0, 1);
-		paramGrid.add(progressBox, 1, 1);
+		paramGrid.add(genomeSelectorBox, 0, 0);
+		paramGrid.add(progressBox, 1, 0);
+		paramGrid.add(genomeSelectionStrategyBox, 0, 1);
 
-		section.getChildren().addAll(paramGrid);
-		return ParameterSection.create("Additional Parameters", section);
+		return ParameterSection.create("Genome selection", paramGrid);
 	}
 
 	/**

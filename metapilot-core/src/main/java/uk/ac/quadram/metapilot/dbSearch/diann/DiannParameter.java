@@ -33,6 +33,8 @@ public class DiannParameter {
 	private boolean phospho_STY = false;
 	private boolean k_GG = false;
 	private boolean reanalyse = false;
+	/** Cross-run normalisation. Off appends {@code --no-norm} on the reported quant search. */
+	private boolean crossRunNormalization = true;
 	private boolean smart_profiling = true;
 	private boolean relaxed_prot_inf = false;
 	private boolean noProInfer = false;
@@ -258,6 +260,10 @@ public class DiannParameter {
 
 		if (libSearchPar.getQuanStrategyId() > 0 && libSearchPar.getQuanStrategyId() < quanStrategies.length) {
 			sb.append(quanStrategies[libSearchPar.getQuanStrategyId()]);
+		}
+
+		if (!this.crossRunNormalization) {
+			sb.append("--no-norm ");
 		}
 
 		return sb.toString();
@@ -783,6 +789,14 @@ public class DiannParameter {
 
 	public void setReanalyse(boolean reanalyse) {
 		this.reanalyse = reanalyse;
+	}
+
+	public void setCrossRunNormalization(boolean crossRunNormalization) {
+		this.crossRunNormalization = crossRunNormalization;
+	}
+
+	public boolean isCrossRunNormalization() {
+		return crossRunNormalization;
 	}
 
 	public void setSmart_profiling(boolean smart_profiling) {

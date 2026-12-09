@@ -241,6 +241,8 @@ public class DDAMagOpenSearchParameterIO extends BaseParameterIO {
 				params.getPangenomeVariantSettings().load(extra);
 				params.getVariantFormRankingSettings().load(extra);
 				params.setCrystalcEnabled(extra.optBoolean("crystalc_enabled", params.isCrystalcEnabled()));
+				params.setFlashLfqNormalize(extra.optBoolean("flashlfq_normalize", params.isFlashLfqNormalize()));
+				params.setFlashLfqMbr(extra.optBoolean("flashlfq_mbr", params.isFlashLfqMbr()));
 				params.setCrystalcMaxHeap(extra.optString("crystalc_max_heap", params.getCrystalcMaxHeap()));
 				params.setCrystalcJarPath(extra.optString("crystalc_jar", params.getCrystalcJarPath()));
 				params.setCrystalcMinCharge(extra.optInt("crystalc_min_charge", params.getCrystalcMinCharge()));
@@ -487,6 +489,8 @@ public class DDAMagOpenSearchParameterIO extends BaseParameterIO {
 			params.getPangenomeVariantSettings().save(additionalParams);
 			params.getVariantFormRankingSettings().save(additionalParams);
 			additionalParams.put("crystalc_enabled", params.isCrystalcEnabled());
+			additionalParams.put("flashlfq_normalize", params.isFlashLfqNormalize());
+			additionalParams.put("flashlfq_mbr", params.isFlashLfqMbr());
 			additionalParams.put("crystalc_max_heap", params.getCrystalcMaxHeap());
 			additionalParams.put("crystalc_jar", params.getCrystalcJarPath());
 			additionalParams.put("crystalc_min_charge", params.getCrystalcMinCharge());

@@ -36,6 +36,7 @@ import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNTask;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannPrMatrixReader;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqQuanPeptide;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
@@ -335,7 +336,7 @@ public abstract class MetaDiaTask extends MetaPilotMagTask {
 		logger.info("  DIA files count: {}", diaFiles != null ? diaFiles.length : 0);
 		logger.info("  Thread count: {}", threadCount);
 		logger.info("  Q-value threshold: 0.01");
-		logger.info("  MBR enabled: true");
+		logger.info("  MBR enabled: {}", DiannReportedQuant.matchBetweenRuns(metaPar));
 
 		diaLibSearchPar.setMbr(true);
 		diaLibSearchPar.setDiaFiles(diaFiles);
@@ -345,7 +346,7 @@ public abstract class MetaDiaTask extends MetaPilotMagTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 
 		File combinedFile = new File(metaPar.getDbSearchResultFile(), "combined");
 		if (!combinedFile.exists()) {
@@ -355,6 +356,7 @@ public abstract class MetaDiaTask extends MetaPilotMagTask {
 		this.quan_pro_file = new File(combinedFile, "combined.pg_matrix.tsv");
 
 		File combineParquetFile = new File(combinedFile, "combined.parquet");
+		DiannReportedQuant.prepare(combinedFile, metaPar, quan_pep_file, combineParquetFile, quan_pro_file);
 
 		if (!quan_pep_file.exists() || !combineParquetFile.exists()) {
 
@@ -411,6 +413,7 @@ public abstract class MetaDiaTask extends MetaPilotMagTask {
 
 		updateProgress(85, 100);
 
+		DiannReportedQuant.record(combinedFile, metaPar);
 		return true;
 	}
 

@@ -31,6 +31,17 @@ public class MetaParameterDia extends MetaBaseParameter {
 	// Deep-seed peptide-based round mode
 	private boolean usePeptideBasedRound = false;
 	private double peptideDetectabilityThreshold = 0.5;
+
+	/**
+	 * Cross-run normalisation of the reported DIA-NN quant search. On by default.
+	 * Identification-only and library-build commands do not follow this switch.
+	 */
+	private boolean diannNormalize = true;
+	/**
+	 * Match-between-runs of the reported DIA-NN quant search ({@code --reanalyse}).
+	 * On by default. {@code --no-prot-norm} is a separate protein-level switch.
+	 */
+	private boolean diannMbr = true;
 	
 	public MetaParameterDia() {
 		super(uk.ac.quadram.metapilot.workflow.WorkflowType.DIA_SEED.getAnalysisType(), new MetaData(), "", "",
@@ -76,6 +87,11 @@ public class MetaParameterDia extends MetaBaseParameter {
 		this.useModel = useModel;
 		this.library = library;
 		this.models = models;
+		if (metaPar instanceof MetaParameterDia) {
+			MetaParameterDia dia = (MetaParameterDia) metaPar;
+			this.diannNormalize = dia.diannNormalize;
+			this.diannMbr = dia.diannMbr;
+		}
 	}
 
 	public boolean isSelfModelSearch() {
@@ -171,5 +187,21 @@ public class MetaParameterDia extends MetaBaseParameter {
 
 	public void setPeptideDetectabilityThreshold(double peptideDetectabilityThreshold) {
 		this.peptideDetectabilityThreshold = peptideDetectabilityThreshold;
+	}
+
+	public boolean isDiannNormalize() {
+		return diannNormalize;
+	}
+
+	public void setDiannNormalize(boolean diannNormalize) {
+		this.diannNormalize = diannNormalize;
+	}
+
+	public boolean isDiannMbr() {
+		return diannMbr;
+	}
+
+	public void setDiannMbr(boolean diannMbr) {
+		this.diannMbr = diannMbr;
 	}
 }

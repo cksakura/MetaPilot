@@ -21,6 +21,7 @@ import org.apache.logging.log4j.Logger;
 
 import javafx.application.Platform;
 import javafx.scene.control.ProgressBar;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters.ToolType;
 import uk.ac.quadram.metapilot.spectra.io.MSConvertor;
@@ -144,7 +145,7 @@ public class DDAIgcSageTask extends MetaPilotIgcTask {
 
     @Override
     protected String getVersion() {
-        return "1.2.0";
+        return "1.2.1";
     }
 
     /**
@@ -360,7 +361,7 @@ public class DDAIgcSageTask extends MetaPilotIgcTask {
 		}
 
 		// Use multiple threads for conversion
-		int threadCount = Math.min(filesToConvert.size(), sageParams.getThreadCount());
+		int threadCount = ExternalWorkBudget.conversionProcesses(sageParams.getThreadCount(), filesToConvert.size());
 		ExecutorService executor = Executors.newFixedThreadPool(threadCount);
 
 		logger.info("Processing {} files using {} threads", filesToConvert.size(), threadCount);
@@ -538,7 +539,7 @@ public class DDAIgcSageTask extends MetaPilotIgcTask {
         }
         
         // Use multiple threads for conversion
-        int threadCount = Math.min(filesToConvert.size(), sageParams.getThreadCount());
+        int threadCount = ExternalWorkBudget.conversionProcesses(sageParams.getThreadCount(), filesToConvert.size());
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
         
         logger.info("Converting {} mzML files to MGF using {} threads", filesToConvert.size(), threadCount);

@@ -76,6 +76,7 @@ import uk.ac.quadram.metapilot.core.variant.PangenomeVariantCheck;
 import uk.ac.quadram.metapilot.core.variant.VariantCandidate;
 import uk.ac.quadram.metapilot.core.variant.VariantFormRanking;
 import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
+import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqSettings;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqTask;
 import uk.ac.quadram.metapilot.task.dda.mag.par.DDAMagOpenSearchParameterIO;
 import uk.ac.quadram.metapilot.task.dda.mag.par.DDAMagOpenSearchParameters;
@@ -579,6 +580,10 @@ public final class MagOpenSearchHeadlessRunner {
 			return new Result(resultRoot, modeRoot, validatedTsv, verdictsTsv, countLines(validatedTsv) - 1, -1);
 		}
 		boolean quantificationExpected = flashLfqExe != null;
+		boolean normalize = requestedFlashLfqNormalize(params);
+		boolean matchBetweenRuns = requestedFlashLfqMbr(params);
+		boolean quantificationCurrent = !quantificationExpected
+				|| flashLfqQuantificationCurrent(quantifiedTsv, validatedTsv, normalize, matchBetweenRuns);
 		boolean allPresent = OpenSearchLayout.isSatisfied(validatedTsv) && OpenSearchLayout.isSatisfied(scoredTsv)
 				&& OpenSearchLayout.isSatisfied(verdictsTsv) && OpenSearchLayout.isSatisfied(peakValidatedTsv)
 				&& OpenSearchLayout.isSatisfied(unexplainedTsv)
@@ -590,7 +595,7 @@ public final class MagOpenSearchHeadlessRunner {
 					&& OpenSearchLayout.isSatisfied(verdictsTsv, stage2Inputs)
 					&& OpenSearchLayout.isSatisfied(peakValidatedTsv, stage2Inputs)
 					&& OpenSearchLayout.isSatisfied(unexplainedTsv, stage2Inputs)
-					&& (!quantificationExpected || OpenSearchLayout.isSatisfied(quantifiedTsv, validatedTsv))
+					&& quantificationCurrent
 					&& OpenSearchLayout.isSatisfied(finalPeptidesTsv, quantifiedTsv, validatedTsv)
 					&& OpenSearchLayout.isSatisfied(razorProteinsTsv, quantifiedTsv, validatedTsv)
 					&& MagResultCheckpoints.sameSource(modeRoot, validatedTsv,
@@ -613,6 +618,12 @@ public final class MagOpenSearchHeadlessRunner {
 				cb.onMessage("Pangenome variant check outputs are missing or older than validated_psms.tsv; "
 						+ "re-running validation so they can be written (quantification and export are kept "
 						+ "when validated_psms.tsv comes out unchanged)");
+			} else if (quantificationExpected && OpenSearchLayout.isSatisfied(quantifiedTsv, validatedTsv)
+					&& !quantificationCurrent) {
+				cb.onMessage("FlashLFQ settings do not match the request (normalisation "
+						+ (normalize ? "on" : "off") + ", match-between-runs " + (matchBetweenRuns ? "on" : "off")
+						+ "); re-running validation, quantification and export rather than keeping "
+						+ quantifiedTsv.getName());
 			} else {
 				File newest = OpenSearchLayout.newestInput(stage2Inputs);
 				cb.onMessage("Validated PSMs, quantification or final reports are missing, older than "
@@ -892,13 +903,36 @@ public final class MagOpenSearchHeadlessRunner {
 		MagTaxonomyAnalysisService.run(request);
 	}
 
+	/** Normalisation flag Step F passes to FlashLFQ. On when the parameter is absent. */
+	static boolean requestedFlashLfqNormalize(DDAMagOpenSearchParameters params) {
+		return params == null || params.isFlashLfqNormalize();
+	}
+
+	/** Match-between-runs for the main table. On when the parameter is absent. */
+	static boolean requestedFlashLfqMbr(DDAMagOpenSearchParameters params) {
+		return params == null || params.isFlashLfqMbr();
+	}
+
+	/**
+	 * True when the peptide table is newer than {@code validated_psms.tsv},
+	 * {@code FlashLfqSettings.toml} records the same normalisation, and
+	 * {@code flashlfq_quant_choices.tsv} records the same match-between-runs
+	 * choice. A missing choices file counts as match-between-runs on. A missing
+	 * or unreadable {@code Normalize} line is not current.
+	 */
+	static boolean flashLfqQuantificationCurrent(File quantifiedTsv, File validatedTsv, boolean normalize,
+			boolean matchBetweenRuns) {
+		return quantifiedTsv != null && OpenSearchLayout.isSatisfied(quantifiedTsv, validatedTsv)
+				&& FlashLfqSettings.choicesMatch(quantifiedTsv.getParentFile(), normalize, matchBetweenRuns);
+	}
+
 	/**
 	 * Step F: quantifies {@code validated_psms.tsv} with FlashLFQ, a single
 	 * combined run over every sample together — mirroring
-	 * {@code DDAMagPfindTask.lfQuant()}'s
-	 * {@code flashLfqTask.run(magPfindParams.getMetadata(), msms.getAbsolutePath(),
-	 * rawDir.getAbsolutePath(), true, true)} exactly, down to {@code mbr}/{@code nor}
-	 * both {@code true}. Anything else — quantifying per sample, or skipping
+	 * {@code DDAMagPfindTask.lfQuant()}'s combined run. Normalisation follows
+	 * {@code flashlfq_normalize}. Match-between-runs follows {@code flashlfq_mbr}:
+	 * FlashLFQ itself always matches between runs, and off removes those
+	 * intensities afterwards. Anything else — quantifying per sample, or skipping
 	 * FlashLFQ's own combined-run cross-sample reconciliation — would be a new,
 	 * unproven mechanism rather than the one pFind's workflow already
 	 * establishes.
@@ -932,17 +966,27 @@ public final class MagOpenSearchHeadlessRunner {
 			throw new IOException("Step F: could not resolve the raw/mzML directory (" + spectraDir
 					+ "); cannot quantify");
 		}
-		if (OpenSearchLayout.isSatisfied(quantifiedTsv, validatedTsv)) {
-			cb.onMessage("Step F: " + quantifiedTsv.getName() + " already exists and is current, skipping FlashLFQ");
+		boolean normalize = requestedFlashLfqNormalize(params);
+		boolean matchBetweenRuns = requestedFlashLfqMbr(params);
+		String mode = "normalisation " + (normalize ? "on" : "off") + ", match-between-runs "
+				+ (matchBetweenRuns ? "on" : "off");
+		if (flashLfqQuantificationCurrent(quantifiedTsv, validatedTsv, normalize, matchBetweenRuns)) {
+			cb.onMessage("Step F: " + quantifiedTsv.getName() + " already exists and is current, " + mode
+					+ ", skipping FlashLFQ");
 			return quantifiedTsv;
+		}
+		if (OpenSearchLayout.isSatisfied(quantifiedTsv)) {
+			cb.onMessage("Step F: " + quantifiedTsv.getName() + " does not match the requested FlashLFQ settings ("
+					+ mode + "); rerunning FlashLFQ");
 		}
 		MetaData metadata = params.getMetadata();
 		if (metadata == null || metadata.getRawFileCount() == 0) {
 			throw new IOException("Step F: workflow parameters carry no raw-file metadata; cannot quantify");
 		}
-		cb.onMessage("Step F: running FlashLFQ over " + validatedTsv.getName() + " and " + spectraDir);
+		cb.onMessage("Step F: running FlashLFQ over " + validatedTsv.getName() + " and " + spectraDir + ", " + mode);
 		FlashLfqTask task = new FlashLfqTask(flashLfqExe.getAbsolutePath(), flashLfqThreads);
-		boolean ok = task.run(metadata, validatedTsv.getAbsolutePath(), spectraDir.getAbsolutePath(), true, true);
+		// --mbr cannot be turned off in FlashLFQ 2.0.0.308; the post-filter is the off switch.
+		boolean ok = task.run(metadata, validatedTsv.getAbsolutePath(), spectraDir.getAbsolutePath(), true, normalize);
 		if (!ok) {
 			throw new IOException("Step F: FlashLFQ quantification failed for " + validatedTsv.getAbsolutePath()
 					+ " - see logging.log for FlashLFQ's own output");
@@ -950,6 +994,11 @@ public final class MagOpenSearchHeadlessRunner {
 		if (!OpenSearchLayout.isSatisfied(quantifiedTsv)) {
 			throw new IOException("Step F: FlashLFQ reported success but " + quantifiedTsv.getAbsolutePath()
 					+ " is missing or empty");
+		}
+		int removed = FlashLfqSettings.recordRun(quantifiedTsv, normalize, matchBetweenRuns);
+		if (!matchBetweenRuns) {
+			cb.onMessage("Step F: match-between-runs off; removed " + removed + " MBR intensities from "
+					+ quantifiedTsv.getName());
 		}
 		cb.onMessage("Step F: FlashLFQ quantification complete: " + quantifiedTsv);
 		return quantifiedTsv;
@@ -3446,7 +3495,8 @@ public final class MagOpenSearchHeadlessRunner {
 
 	/**
 	 * Quantifies {@link OpenSearchLayout#substitutionQuantPsms} with FlashLFQ (see
-	 * {@link SubstitutionQuantification}): match-between-runs and normalisation off, the peptide and
+	 * {@link SubstitutionQuantification}): match-between-runs and normalisation off. The main-run
+	 * {@code flashlfq_normalize} setting does not apply to this side run. The peptide and
 	 * peak tables kept in {@code sequence_variants/} under their own names, the peptide table annotated
 	 * with roles, variant ids, variant/reference ratios and shared main-run features. A missing
 	 * executable, an empty PSM file, or a FlashLFQ failure is reported and does not fail the workflow.

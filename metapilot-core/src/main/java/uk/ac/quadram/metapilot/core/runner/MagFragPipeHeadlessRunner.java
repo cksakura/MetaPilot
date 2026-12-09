@@ -1,6 +1,7 @@
 package uk.ac.quadram.metapilot.core.runner;
 
 import uk.ac.quadram.metapilot.core.msfragger.MSFraggerHeadlessRunner;
+import uk.ac.quadram.metapilot.core.opensearch.OpenSearchSpectra;
 import uk.ac.quadram.metapilot.core.fragpipe.FragPipeHeadlessRunner;
 import uk.ac.quadram.metapilot.core.fragpipe.FragpipeModifications;
 import uk.ac.quadram.metapilot.core.fragpipe.FragpipeWorkflowFile;
@@ -291,7 +292,6 @@ public final class MagFragPipeHeadlessRunner {
 
 		String[] rawFiles = md.getRawFiles();
 		String[] expNames = md.getExpNames();
-		File spectraDirForSummary = prepareSpectraSummaryDir(resultRoot, params.getSpectraFile(), rawFiles, cb);
 		int threads = Math.max(1, params.getThreadCount());
 		int requestedParallelTasks = Math.max(0, params.getFragpipeParallelTasks());
 		ParallelTaskPlan parallelPlan = determineFragpipeParallelTaskPlan(rawFiles.length, threads, requestedParallelTasks);
@@ -325,8 +325,8 @@ public final class MagFragPipeHeadlessRunner {
 
 		// Step A: per-sample marker searches
 		cb.onMessage("Step A: running marker searches (per sample) ...");
-		runStepAParallel(rawFiles, expNames, params, mag, resourcesFragpipe, basicWorkflowTemplate, searchResultsRoot,
-				parallelTasks, perTaskThreads, perTaskRamGb, cb);
+		runStepAParallel(rawFiles, expNames, params, mag, resourcesFragpipe, basicWorkflowTemplate, resultRoot,
+				searchResultsRoot, parallelTasks, perTaskThreads, perTaskRamGb, cb);
 
 		// Step B: select genomes and build sample-specific FASTAs
 		cb.onMessage("Step B: selecting genomes and building sample-specific FASTAs ...");
@@ -457,18 +457,36 @@ public final class MagFragPipeHeadlessRunner {
 		params.getMetadata().exportFragpipeManifest(combinedManifest);
 
 		File combinedWorkflow = new File(combinedDir, "combined.workflow");
+		boolean ionquantNormalize = params.isIonquantNormalization();
+		boolean ionquantMbr = effectiveIonQuantMbr(params);
+		if (params.isOpenSearch() && params.isIonquantMbr()) {
+			cb.onMessage("IonQuant match-between-runs stays off for open search "
+					+ "(FragPipe supports it on closed search only)");
+		}
+		boolean ionquantCurrent = ionQuantCurrent(combinedWorkflow, ionquantNormalize, ionquantMbr);
 		// percolator/peptide-prophet validation strategy is intentionally left to
 		// combinedWorkflowTemplate's own values (Closed: LFQ-MBR has percolator=true,
 		// peptide-prophet=false baked in; Open: the Open+LFQ hybrid has the reverse) -
 		// not forced here, so Open search combined-stage results aren't discarded.
-		configureWorkflowFromParams(FragpipeWorkflowFile.parse(combinedWorkflowTemplate.toPath()), params)
-				.set("database.decoy-tag", "rev_").set("protein-prophet.run-protein-prophet", "true")
+		FragpipeWorkflowFile combinedWorkflowFile = configureWorkflowFromParams(
+				FragpipeWorkflowFile.parse(combinedWorkflowTemplate.toPath()), params, false);
+		applyIonQuant(combinedWorkflowFile, ionquantNormalize, ionquantMbr);
+		combinedWorkflowFile.set("database.decoy-tag", "rev_").set("protein-prophet.run-protein-prophet", "true")
 				.setDatabase(combinedFasta.getAbsolutePath()).write(combinedWorkflow.toPath());
 
 		File quanPep = new File(combinedDir, "combined_modified_peptide.tsv");
 		File quanPro = new File(combinedDir, "combined_protein.tsv");
 		cleanupMarkerSearchIntermediates(rawFiles, searchResultsRoot, cb);
-		if (!quanPep.exists() || quanPep.length() == 0) {
+		if (!quanPep.exists() || quanPep.length() == 0 || !ionquantCurrent) {
+			if (quanPep.exists() && quanPep.length() > 0) {
+				cb.onMessage("IonQuant settings do not match the request (normalisation "
+						+ (ionquantNormalize ? "on" : "off") + ", match-between-runs " + (ionquantMbr ? "on" : "off")
+						+ "); rerunning the combined FragPipe search");
+				quanPep.delete();
+				if (quanPro.exists()) {
+					quanPro.delete();
+				}
+			}
 			cb.onMessage("Running combined FragPipe search (quant outputs) ...");
 			// Runs on its own, so it gets the whole budget rather than a per-task share.
 			int exit = FragPipeHeadlessRunner.run(resourcesFragpipe, combinedWorkflow, combinedManifest, combinedDir,
@@ -483,6 +501,9 @@ public final class MagFragPipeHeadlessRunner {
 		}
 
 		// Step G (headless): shared post-analysis and report exports.
+		// After the marker search, so a .raw/.d run can count the uncalibrated mzML
+		// MSFragger wrote. An mzML run counts its inputs directly.
+		File spectraDirForSummary = prepareSpectraSummaryDir(resultRoot, params.getSpectraFile(), rawFiles, cb);
 		if (exportPostAnalysis) {
 			cb.onProgress(STEP_GHI_START_PERCENT, 100);
 			cb.onMessage("Step G: post-analysis + TSV export ...");
@@ -573,8 +594,8 @@ public final class MagFragPipeHeadlessRunner {
 	}
 
 	private static void runStepAParallel(String[] rawFiles, String[] expNames, DDAMagFragPipeParameters params,
-			MagDbItem mag, File resourcesFragpipe, File basicWorkflowTemplate, File searchResultsRoot, int parallelTasks,
-			int perTaskThreads, int perTaskRamGb, ProgressCallback cb) throws Exception {
+			MagDbItem mag, File resourcesFragpipe, File basicWorkflowTemplate, File resultRoot, File searchResultsRoot,
+			int parallelTasks, int perTaskThreads, int perTaskRamGb, ProgressCallback cb) throws Exception {
 		runParallelSampleTasks(rawFiles, parallelTasks, "FragPipe-StepA", STEP_A_START_PERCENT, STEP_A_END_PERCENT, cb,
 				rawFile -> {
 			File sampleDir = new File(searchResultsRoot, baseNameNoExt(rawFile));
@@ -582,11 +603,24 @@ public final class MagFragPipeHeadlessRunner {
 			markerDir.mkdirs();
 
 			int sampleIndex = findRawFileIndex(rawFiles, rawFile);
+			File input = new File(rawFile);
+			boolean vendor = OpenSearchSpectra.isVendor(input);
 			File existingPsm = new File(fragPipeResultFolder(markerDir, expNames, sampleIndex), "psm.tsv");
 			if (hasContent(existingPsm)) {
-				cb.onMessage("Marker search already exists, skipping: " + existingPsm.getAbsolutePath());
-				cleanupCombinedProtXml(markerDir, cb);
-				return;
+				// A finished marker search of a .raw/.d file is not enough: the identification
+				// rate needs the uncalibrated mzML. Collect one left beside the input, and
+				// search again only when that file was never written.
+				if (!vendor || OpenSearchSpectra.collectIfWritten(input, resultRoot)) {
+					cb.onMessage("Marker search already exists, skipping: " + existingPsm.getAbsolutePath());
+					if (vendor) {
+						cb.onMessage("Spectra of " + input.getName() + " for the identification rate: "
+								+ OpenSearchSpectra.readable(input, resultRoot).getAbsolutePath());
+					}
+					cleanupCombinedProtXml(markerDir, cb);
+					return;
+				}
+				cb.onMessage("Marker search re-running to write the mzML of a vendor-format input: "
+						+ input.getName());
 			}
 
 			File manifest = new File(sampleDir, "raws.fp-manifest");
@@ -606,7 +640,7 @@ public final class MagFragPipeHeadlessRunner {
 			File wfOut = new File(markerDir, "marker.workflow");
 			// percolator/peptide-prophet left to basicWorkflowTemplate's own values -
 			// see the combined-stage comment above for why this isn't forced here.
-			configureWorkflowFromParams(FragpipeWorkflowFile.parse(basicWorkflowTemplate.toPath()), params)
+			configureWorkflowFromParams(FragpipeWorkflowFile.parse(basicWorkflowTemplate.toPath()), params, vendor)
 					.set("database.decoy-tag", "rev_")
 					.set("protein-prophet.run-protein-prophet", "true").setDatabase(hapTdFasta.getAbsolutePath())
 					.write(wfOut.toPath());
@@ -622,6 +656,7 @@ public final class MagFragPipeHeadlessRunner {
 							+ " but produced non-empty psm.tsv; continuing with marker evidence: "
 							+ psmAfterRun.getAbsolutePath());
 					cleanupCombinedProtXml(markerDir, cb);
+					collectVendorMzml(rawFile, resultRoot, cb, false);
 					return;
 				}
 				throw new IOException("FragPipe marker search failed (exit=" + exit + ") for " + rawFile + "; workDir="
@@ -629,7 +664,32 @@ public final class MagFragPipeHeadlessRunner {
 						+ manifest.getAbsolutePath());
 			}
 			cleanupCombinedProtXml(markerDir, cb);
+			collectVendorMzml(rawFile, resultRoot, cb, true);
 		});
+	}
+
+	/**
+	 * Moves {@code <run>_uncalibrated.mzML} from beside a {@code .raw} or {@code .d}
+	 * input into {@code <result>/spectra_mzml/<run>.mzML}. Later searches leave the
+	 * flag off, so they do not write a second copy beside the raw data.
+	 */
+	private static void collectVendorMzml(String rawFile, File resultRoot, ProgressCallback cb, boolean required)
+			throws IOException {
+		File input = new File(rawFile);
+		if (!OpenSearchSpectra.isVendor(input)) {
+			return;
+		}
+		if (OpenSearchSpectra.collectIfWritten(input, resultRoot)) {
+			cb.onMessage("Spectra of " + input.getName() + " for the identification rate: "
+					+ OpenSearchSpectra.readable(input, resultRoot).getAbsolutePath());
+			return;
+		}
+		String message = "MSFragger wrote no uncalibrated mzML for " + input.getName()
+				+ "; final_summary.tsv will use the identified spectra as the MS/MS count";
+		if (required) {
+			throw new IOException(message);
+		}
+		cb.onMessage("WARNING: " + message);
 	}
 
 	private static void ensureTargetDecoyFasta(File targetFasta, File targetDecoyFasta, ProgressCallback cb)
@@ -760,7 +820,7 @@ public final class MagFragPipeHeadlessRunner {
 			File wfOut = new File(sampleSearchDir, "sample_db.workflow");
 			// percolator/peptide-prophet left to basicWorkflowTemplate's own values -
 			// see the combined-stage comment above for why this isn't forced here.
-			configureWorkflowFromParams(FragpipeWorkflowFile.parse(basicWorkflowTemplate.toPath()), params)
+			configureWorkflowFromParams(FragpipeWorkflowFile.parse(basicWorkflowTemplate.toPath()), params, false)
 					.set("database.decoy-tag", "rev_")
 					.set("protein-prophet.run-protein-prophet", "true").setDatabase(sampleFasta.getAbsolutePath())
 					.write(wfOut.toPath());
@@ -1070,7 +1130,7 @@ public final class MagFragPipeHeadlessRunner {
 	}
 
 	private static FragpipeWorkflowFile configureWorkflowFromParams(FragpipeWorkflowFile workflow,
-			DDAMagFragPipeParameters params) {
+			DDAMagFragPipeParameters params, boolean writeUncalibratedMzml) {
 		if (workflow == null || params == null) {
 			return workflow;
 		}
@@ -1102,7 +1162,17 @@ public final class MagFragPipeHeadlessRunner {
 				&& params.getMs2ScanMode().toUpperCase().contains("IM-MS");
 		workflow.set("workflow.input.data-type.im-ms", String.valueOf(ionMobility))
 				.set("workflow.input.data-type.regular-ms", String.valueOf(!ionMobility));
+		// Marker search of a .raw/.d file writes the mzML the identification rate is
+		// counted from. Every later search turns it off so the file is not written
+		// again beside the raw data. An mzML input never needs it.
+		setUncalibratedMzml(workflow, writeUncalibratedMzml);
 		return workflow;
+	}
+
+	static void setUncalibratedMzml(FragpipeWorkflowFile workflow, boolean write) {
+		if (workflow != null) {
+			workflow.set("msfragger.write_uncalibrated_mzml", Boolean.toString(write));
+		}
 	}
 
 
@@ -1232,6 +1302,38 @@ public final class MagFragPipeHeadlessRunner {
 			throw new IOException("Custom FragPipe workflow template not found: " + file.getAbsolutePath());
 		}
 		return file;
+	}
+
+	/** Open search cannot use IonQuant match-between-runs; the request is forced off. */
+	static boolean effectiveIonQuantMbr(DDAMagFragPipeParameters params) {
+		if (params != null && params.isOpenSearch()) {
+			return false;
+		}
+		return params == null || params.isIonquantMbr();
+	}
+
+	static void applyIonQuant(FragpipeWorkflowFile workflow, boolean normalize, boolean matchBetweenRuns) {
+		workflow.set("ionquant.normalization", normalize ? "1" : "0").set("ionquant.mbr",
+				matchBetweenRuns ? "1" : "0");
+	}
+
+	/** True only when the workflow already records both keys at the requested values. */
+	static boolean ionQuantCurrent(File workflow, boolean normalize, boolean matchBetweenRuns) {
+		if (workflow == null || !workflow.isFile()) {
+			return false;
+		}
+		try {
+			FragpipeWorkflowFile file = FragpipeWorkflowFile.parse(workflow.toPath());
+			return ionQuantFlag(file, "ionquant.normalization", normalize)
+					&& ionQuantFlag(file, "ionquant.mbr", matchBetweenRuns);
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	private static boolean ionQuantFlag(FragpipeWorkflowFile file, String key, boolean on) {
+		String value = file.get(key);
+		return on ? "1".equals(value) : "0".equals(value);
 	}
 
 	/**
@@ -1491,14 +1593,17 @@ public final class MagFragPipeHeadlessRunner {
 	 * Folder holding {@code ms2Count.txt} for {@code final_summary.tsv}. The GUI
 	 * conversion folder is {@code <result>/spectra}, the same place pFind uses.
 	 * An HPC run that starts from mzML has no converted files, so the counts
-	 * are written into that spectra folder rather than a separate one.
+	 * are written into that spectra folder rather than a separate one. A
+	 * {@code .raw} or {@code .d} run is counted from the uncalibrated mzML the
+	 * marker search moved to {@code spectra_mzml/}.
 	 */
 	static File prepareSpectraSummaryDir(File resultRoot, File conversionDir, String[] rawFiles,
 			ProgressCallback cb) throws IOException {
 		if (MagResultLayoutUtil.hasMs2Count(conversionDir)) {
 			return conversionDir;
 		}
-		if (!MzmlSummaryFileWriter.allMzml(rawFiles) || resultRoot == null) {
+		String[] spectra = spectraForSummary(rawFiles, resultRoot);
+		if (!MzmlSummaryFileWriter.allMzml(spectra) || resultRoot == null) {
 			return conversionDir;
 		}
 		File dir = conversionDir != null ? conversionDir : MagResultLayoutUtil.spectraCountDir(resultRoot);
@@ -1512,7 +1617,7 @@ public final class MagFragPipeHeadlessRunner {
 			cb.onMessage("Prepared mzML summary files: " + dir.getAbsolutePath());
 			return dir;
 		}
-		if (MzmlSummaryFileWriter.ensure(dir, rawFiles)) {
+		if (MzmlSummaryFileWriter.ensure(dir, spectra)) {
 			cb.onMessage("Prepared mzML summary files: " + dir.getAbsolutePath());
 			return dir;
 		}
@@ -1520,6 +1625,21 @@ public final class MagFragPipeHeadlessRunner {
 		new File(dir, "ms2Count.txt").delete();
 		new File(dir, "rt.txt").delete();
 		return conversionDir;
+	}
+
+	/** mzML inputs as they are; {@code .raw} and {@code .d} through {@code spectra_mzml/<run>.mzML}. */
+	static String[] spectraForSummary(String[] rawFiles, File resultRoot) {
+		if (rawFiles == null) {
+			return null;
+		}
+		String[] out = new String[rawFiles.length];
+		for (int i = 0; i < rawFiles.length; i++) {
+			File input = rawFiles[i] == null ? null : new File(rawFiles[i]);
+			out[i] = resultRoot != null && OpenSearchSpectra.isVendor(input)
+					? OpenSearchSpectra.readable(input, resultRoot).getAbsolutePath()
+					: rawFiles[i];
+		}
+		return out;
 	}
 
 }

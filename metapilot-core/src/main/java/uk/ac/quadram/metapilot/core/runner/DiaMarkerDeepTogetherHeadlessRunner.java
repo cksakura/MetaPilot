@@ -24,6 +24,7 @@ import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeCommonSupport;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeStopRule;
 import uk.ac.quadram.metapilot.task.dia.DiaLibSearchPar;
@@ -351,7 +352,9 @@ public final class DiaMarkerDeepTogetherHeadlessRunner {
             LOGGER.error("{}: preparing the combined search libraries failed", TASK_NAME, e);
             return false;
         }
+        DiannReportedQuant.prepare(combinedDir, params, combinedParquet, prMatrix, pgMatrix);
         if (combinedParquet.exists() && prMatrix.exists() && pgMatrix.exists()) {
+            DiannReportedQuant.record(combinedDir, params);
             return true;
         }
         try {
@@ -359,7 +362,7 @@ public final class DiaMarkerDeepTogetherHeadlessRunner {
             diannPar.setThreads(params.getThreadCount());
             diannPar.setMatrices(true);
             diannPar.setRelaxed_prot_inf(true);
-            diannPar.setReanalyse(true);
+            DiannReportedQuant.apply(diannPar, params);
             diannPar.setExportDecoy(true);
 
             DiaLibSearchPar libSearchPar = new DiaLibSearchPar();
@@ -376,7 +379,11 @@ public final class DiaMarkerDeepTogetherHeadlessRunner {
             LOGGER.error("{}: combined quant failed", TASK_NAME, e);
             return false;
         }
-        return combinedParquet.exists() && prMatrix.exists() && pgMatrix.exists();
+        boolean produced = combinedParquet.exists() && prMatrix.exists() && pgMatrix.exists();
+        if (produced) {
+            DiannReportedQuant.record(combinedDir, params);
+        }
+        return produced;
     }
 
     private static HashMap<String, HashSet<String>> buildPepToProteinsFromRounds(File markerDir, int lastRound) {

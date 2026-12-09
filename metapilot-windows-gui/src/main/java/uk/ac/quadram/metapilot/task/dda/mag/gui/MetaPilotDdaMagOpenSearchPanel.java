@@ -21,6 +21,7 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.ButtonType;
@@ -34,6 +35,7 @@ import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
@@ -95,6 +97,8 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 	private ComboBox<Integer> threadsComboBox;
 	private ComboBox<String> heapComboBox;
 	private CheckBox entrapmentCheckBox;
+	private CheckBox intensityNormalizationCheckBox;
+	private CheckBox matchBetweenRunsCheckBox;
 
 	public MetaPilotDdaMagOpenSearchPanel(MagDbItem[] magDbItems, MetaResourceParameters resourceParams) {
 		super();
@@ -242,7 +246,8 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 		VBox leftColumn = new VBox(15);
 		leftColumn.setMinWidth(430);
 		modificationsPanel = new ModificationsPanel(this::updateParameterView);
-		leftColumn.getChildren().addAll(createSearchSection(), createGenomeSection(), modificationsPanel);
+		leftColumn.getChildren().addAll(createSearchSection(), createQuantificationSection(), createGenomeSection(),
+				modificationsPanel);
 		GridPane.setVgrow(leftColumn, Priority.ALWAYS);
 
 		VBox rightColumn = new VBox(15);
@@ -343,22 +348,43 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 		return ParameterSection.create("Search", grid);
 	}
 
-	private TitledPane createGenomeSection() {
-		GridPane grid = paramGrid();
-		int row = 0;
+	private TitledPane createQuantificationSection() {
+		intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+		intensityNormalizationCheckBox.setSelected(true);
+		intensityNormalizationCheckBox.setWrapText(true);
+		intensityNormalizationCheckBox.setTooltip(new Tooltip(
+				"Equalises each file's total intensity. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design."));
+		intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
 
-		grid.add(new Label("Marker set"), 0, row);
+		matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+		matchBetweenRunsCheckBox.setSelected(true);
+		matchBetweenRunsCheckBox.setWrapText(true);
+		matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+				"Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run. FlashLFQ still writes the matched values; they are removed afterwards."));
+		matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+		HBox quantOptions = new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox);
+		quantOptions.setAlignment(Pos.CENTER_LEFT);
+		return ParameterSection.create("Quantification", quantOptions);
+	}
+
+	private TitledPane createGenomeSection() {
+		Label markerLabel = new Label("Marker set");
+		markerLabel.setStyle("-fx-font-weight: bold;");
+		markerLabel.setMinWidth(Region.USE_PREF_SIZE);
 		genomeSelectorComboBox = new ComboBox<>();
 		genomeSelectorComboBox.getItems().addAll(MagDbItem.MARKER2, MagDbItem.MARKER4);
 		genomeSelectorComboBox.getSelectionModel().select(MagDbItem.MARKER4);
-		genomeSelectorComboBox.setMaxWidth(Double.MAX_VALUE);
+		genomeSelectorComboBox.setMinWidth(110);
+		genomeSelectorComboBox.setPrefWidth(110);
+		genomeSelectorComboBox.setMaxWidth(110);
 		genomeSelectorComboBox.setOnAction(e -> updateParameterView());
-		grid.add(genomeSelectorComboBox, 1, row++);
+		HBox markerSet = new HBox(8, markerLabel, genomeSelectorComboBox);
+		markerSet.setAlignment(Pos.CENTER_LEFT);
+		markerSet.setMinWidth(Region.USE_PREF_SIZE);
+		markerSet.setMaxWidth(Region.USE_PREF_SIZE);
 
-		genomeStopControls = new GenomeStopControls(this::updateParameterView);
-		grid.add(genomeStopControls, 0, row++, 2, 1);
-
-		return ParameterSection.create("Genome discovery", grid);
+		genomeStopControls = new GenomeStopControls(markerSet, this::updateParameterView);
+		return ParameterSection.create("Genome selection", genomeStopControls);
 	}
 
 	private static GridPane paramGrid() {
@@ -497,6 +523,8 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 		// peak-fitting internals are not GUI settings.
 		params.applyGuiLockedDefaults();
 		params.setEntrapmentEnabled(entrapmentCheckBox != null && entrapmentCheckBox.isSelected());
+		params.setFlashLfqNormalize(intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+		params.setFlashLfqMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
 
 		currentAnalysisParams = params;
 		return params;
@@ -589,6 +617,12 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 		heapComboBox.getSelectionModel().select(params.getMsfraggerMaxHeap());
 		if (entrapmentCheckBox != null) {
 			entrapmentCheckBox.setSelected(params.isEntrapmentEnabled());
+		}
+		if (intensityNormalizationCheckBox != null) {
+			intensityNormalizationCheckBox.setSelected(params.isFlashLfqNormalize());
+		}
+		if (matchBetweenRunsCheckBox != null) {
+			matchBetweenRunsCheckBox.setSelected(params.isFlashLfqMbr());
 		}
 
 		// Metadata rows: restored so a reopened panel shows the same table it
@@ -938,6 +972,12 @@ public class MetaPilotDdaMagOpenSearchPanel extends AbstractWorkflowPanel<DDAMag
 					.append(heapValue()).append("\n");
 			if (entrapmentCheckBox != null) {
 				sb.append("Paired-shuffle entrapment: ").append(entrapmentCheckBox.isSelected()).append("\n");
+			}
+			if (intensityNormalizationCheckBox != null) {
+				sb.append("Intensity normalisation: ").append(intensityNormalizationCheckBox.isSelected()).append("\n");
+			}
+			if (matchBetweenRunsCheckBox != null) {
+				sb.append("Match between runs: ").append(matchBetweenRunsCheckBox.isSelected()).append("\n");
 			}
 		}
 		return sb.toString();

@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.spectra.io.MSConvertor;
 import uk.ac.quadram.metapilot.task.dda.mag.par.DDAMagOpenSearchParameters;
@@ -133,10 +134,11 @@ final class RawSpectraConversion {
 		}
 		String version = MSConvertor.version(exe);
 		String release = version == null ? "ProteoWizard release unknown" : version;
-		cb.onMessage("Spectra: converting " + pending.size() + " Thermo raw file(s) to mzML with " + exe + " ("
-				+ release + "): " + String.join(" ", MSConvertor.raw2mzMLCommand(exe, pending.get(0), outDir)));
+		int threads = ExternalWorkBudget.conversionProcesses(params.getThreadCount(), pending.size());
+		cb.onMessage("Spectra: converting " + pending.size() + " Thermo raw file(s) to mzML, " + threads
+				+ " at a time, with " + exe + " (" + release + "): "
+				+ String.join(" ", MSConvertor.raw2mzMLCommand(exe, pending.get(0), outDir)));
 
-		int threads = Math.min(pending.size(), Math.max(1, params.getThreadCount()));
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
 		List<String> failures = new ArrayList<>();
 		try {

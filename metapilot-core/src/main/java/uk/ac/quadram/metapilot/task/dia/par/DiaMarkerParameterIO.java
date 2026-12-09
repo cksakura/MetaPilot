@@ -223,6 +223,8 @@ public class DiaMarkerParameterIO extends BaseParameterIO {
 			diaSettings.put("acetyProN", params.isAcetyProN());
 			diaSettings.put("phosphoSTY", params.isPhosphoSTY());
 			diaSettings.put("kGG", params.isKGG());
+			diaSettings.put("diann_normalize", params.isDiannNormalize());
+			diaSettings.put("diann_mbr", params.isDiannMbr());
 
 			json.put("dia_settings", diaSettings);
 
@@ -409,6 +411,8 @@ public class DiaMarkerParameterIO extends BaseParameterIO {
 			boolean entrapmentEnabled = false;
 			long entrapmentSeed = 1L;
 			int entrapmentIdDigit = 8;
+			boolean diannNormalize = true;
+			boolean diannMbr = true;
 
 			if (json.has("dia_settings")) {
 				JSONObject diaSettings = json.getJSONObject("dia_settings");
@@ -449,6 +453,8 @@ public class DiaMarkerParameterIO extends BaseParameterIO {
 				entrapmentEnabled = diaSettings.optBoolean("entrapment_enabled", entrapmentEnabled);
 				entrapmentSeed = diaSettings.optLong("entrapment_seed", entrapmentSeed);
 				entrapmentIdDigit = diaSettings.optInt("entrapment_id_digit", entrapmentIdDigit);
+				diannNormalize = diaSettings.optBoolean("diann_normalize", true);
+				diannMbr = diaSettings.optBoolean("diann_mbr", true);
 			}
 
 			// Create MetaParameterDiaMarker (no self model / external models for now)
@@ -470,6 +476,8 @@ public class DiaMarkerParameterIO extends BaseParameterIO {
 			params.setAcetyProN(acetyProN);
 			params.setPhosphoSTY(phosphoSTY);
 			params.setKGG(kGG);
+			params.setDiannNormalize(diannNormalize);
+			params.setDiannMbr(diannMbr);
 			params.setUsePeptideBasedRound(usePeptideBasedRound);
 			params.setPeptideDetectabilityThreshold(peptideDetectabilityThreshold);
 			params.setRepresentativeClusteringPreset(representativeClusteringPreset);

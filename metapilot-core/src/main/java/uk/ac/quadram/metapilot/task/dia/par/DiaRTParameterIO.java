@@ -198,6 +198,8 @@ public class DiaRTParameterIO extends BaseParameterIO {
             json.put("acetyProN", params.isAcetyProN());
             json.put("phosphoSTY", params.isPhosphoSTY());
             json.put("kGG", params.isKGG());
+            json.put("diann_normalize", params.isDiannNormalize());
+            json.put("diann_mbr", params.isDiannMbr());
             System.out.println("DEBUG: DIA-specific parameters added successfully");
             
             // Add DIA Real-Time specific parameters
@@ -440,6 +442,8 @@ public class DiaRTParameterIO extends BaseParameterIO {
             params.setAcetyProN(acetyProN);
             params.setPhosphoSTY(phosphoSTY);
             params.setKGG(kGG);
+            params.setDiannNormalize(json.optBoolean("diann_normalize", true));
+            params.setDiannMbr(json.optBoolean("diann_mbr", true));
 
             // Set DIA Real-Time specific parameters
             params.setCombineResult(json.optBoolean("combineResult", false));

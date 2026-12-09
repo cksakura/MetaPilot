@@ -70,6 +70,21 @@ class OpenSearchSpectraTest {
 	}
 
 	@Test
+	void collectIfWrittenKeepsAnExistingCopyAndMovesANewOne() throws Exception {
+		File d = new File(tmp, "run.d");
+		assertTrue(d.mkdirs());
+		File root = new File(tmp, "fragpipe_MAG_search");
+
+		assertFalse(OpenSearchSpectra.collectIfWritten(d, root));
+
+		Files.writeString(new File(tmp, "run_uncalibrated.mzML").toPath(), "<mzML/>");
+		assertTrue(OpenSearchSpectra.collectIfWritten(d, root));
+		assertTrue(OpenSearchSpectra.isReadable(d, root));
+		assertFalse(new File(tmp, "run_uncalibrated.mzML").exists());
+		assertTrue(OpenSearchSpectra.collectIfWritten(d, root), "a second call leaves the result copy in place");
+	}
+
+	@Test
 	void collectFailsWhenMsfraggerWroteNoMzml() {
 		File d = new File(tmp, "missing.d");
 		assertThrows(IOException.class, () -> OpenSearchSpectra.collect(d, new File(tmp, "root")));

@@ -4,22 +4,28 @@ import org.apache.commons.net.ftp.FTPClient;
 import org.apache.commons.net.ftp.FTPFile;
 import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.task.mag.MagDbItem;
+import uk.ac.quadram.metapilot.task.mag.MagDbItem.MagVersion;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Headless MGYG repository discovery/compare service (FTP listing only).
  *
- * This is the shared core counterpart to the JavaFX MGYG FTP task's:
- * - repository discovery (catalogues + latest version + species list)
- * - compare remote latest vs local configured items
+ * A check lists catalogue and version folders only. Genome groups under
+ * {@code species_catalogue} are not listed here; that walk is what makes EBI
+ * FTP stall. A newer remote version is recorded on the saved catalogue, and
+ * the saved species count, genome ids, repository, models, and peptide
+ * libraries stay in place. The genome list is read when that version is downloaded.
  */
 public final class MGYGRepositoryService {
 
@@ -29,67 +35,178 @@ public final class MGYGRepositoryService {
     private static final String PASS = "";
 
     private static final String MGNIFY_ROOT = "/pub/databases/metagenomics/mgnify_genomes";
+    private static final Pattern VERSION_NAME = Pattern.compile("v\\d+(?:\\.\\d+)*", Pattern.CASE_INSENSITIVE);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(30);
+    /** EBI often takes longer than a minute to finish one directory listing. */
+    private static final Duration LIST_TIMEOUT = Duration.ofMinutes(3);
 
     private MGYGRepositoryService() {
     }
 
     public static MagDbItem[] discoverRepositories(ProgressCallback cb) throws IOException {
+        return refreshRepositories(null, cb);
+    }
+
+    /**
+     * Compare remote latest versions against local configured items.
+     * A matching saved version is returned unchanged. A newer remote version is
+     * appended without listing genome groups and without dropping the saved fields.
+     */
+    public static MagDbItem[] compareRepositories(MagDbItem[] localItems, ProgressCallback cb) throws IOException {
+        return refreshRepositories(localItems, cb);
+    }
+
+    static boolean isCatalogueVersionName(String name) {
+        return name != null && VERSION_NAME.matcher(name).matches();
+    }
+
+    /** Positive when {@code left} is a newer catalogue version than {@code right}. */
+    static int compareCatalogueVersions(String left, String right) {
+        int[] a = versionNumbers(left);
+        int[] b = versionNumbers(right);
+        int n = Math.max(a.length, b.length);
+        for (int i = 0; i < n; i++) {
+            int av = i < a.length ? a[i] : 0;
+            int bv = i < b.length ? b[i] : 0;
+            if (av != bv) {
+                return Integer.compare(av, bv);
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * A saved catalogue matches when its current version name is the remote latest.
+     * The species count is not required: genome groups are not listed during a check.
+     */
+    static boolean savedRecordMatchesRemote(MagDbItem local, String remoteVersion) {
+        return local != null
+                && remoteVersion != null
+                && remoteVersion.equals(local.getCatalogueVersion());
+    }
+
+    /**
+     * Record a remote version without listing its genome groups. An existing item
+     * keeps its repository, models, peptide libraries, genome ids, and older versions.
+     * The new version's species count stays 0 until that version is downloaded.
+     */
+    static MagDbItem noteRemoteVersion(MagDbItem local, String catalogueId, String version, Date date) {
+        MagDbItem item = local != null ? local : new MagDbItem(catalogueId, "MGYG");
+        if (version == null) {
+            return item;
+        }
+        if (version.equals(item.getCatalogueVersion())) {
+            return item;
+        }
+        for (MagVersion existing : item.getVersionList()) {
+            if (version.equals(existing.getCatalogueVersion())) {
+                return item;
+            }
+        }
+        item.addVersion(version, 0, date != null ? date : new Date(), false);
+        return item;
+    }
+
+    private static MagDbItem[] refreshRepositories(MagDbItem[] localItems, ProgressCallback cb) throws IOException {
         if (cb == null) cb = new ProgressCallback.NoOp();
 
-        FTPClient ftp = new FTPClient();
+        HashMap<String, MagDbItem> localByCatalogue = new HashMap<>();
+        if (localItems != null) {
+            for (MagDbItem li : localItems) {
+                if (li != null && li.getCatalogueID() != null && !localByCatalogue.containsKey(li.getCatalogueID())) {
+                    localByCatalogue.put(li.getCatalogueID(), li);
+                }
+            }
+        }
+
+        FtpSession ftp = new FtpSession(openClient());
         List<MagDbItem> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
 
         try {
             cb.onMessage("Connecting to " + SERVER + " ...");
-            ftp.connect(SERVER, PORT);
-            ftp.login(USER, PASS);
-            ftp.enterLocalPassiveMode();
+            ftp.connect();
             cb.onMessage("Connected.");
 
-            FTPFile[] catalogues = ftp.listFiles(MGNIFY_ROOT);
+            FTPFile[] catalogues = ftp.listFiles(MGNIFY_ROOT, cb);
             if (catalogues == null) {
-                return new MagDbItem[0];
+                catalogues = new FTPFile[0];
             }
 
-            int total = catalogues.length;
+            int total = 0;
+            for (FTPFile cat : catalogues) {
+                if (cat != null && cat.isDirectory() && isCatalogueName(cat.getName())) {
+                    total++;
+                }
+            }
             int processed = 0;
 
             for (FTPFile cat : catalogues) {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new IOException("Interrupted during repository discovery");
                 }
-                if (cat == null || !cat.isDirectory()) {
+                if (cat == null || !cat.isDirectory() || !isCatalogueName(cat.getName())) {
                     continue;
                 }
 
                 String catalogueId = cat.getName();
                 String cataloguePath = MGNIFY_ROOT + "/" + catalogueId;
-
                 processed++;
-                cb.onMessage("Processing catalog: " + catalogueId);
+                seen.add(catalogueId);
 
-                LatestVersion lv = findLatestVersion(ftp, cataloguePath);
-                if (lv == null) {
-                    cb.onMessage("Skipping (no versions): " + catalogueId);
-                    continue;
-                }
+                MagDbItem local = localByCatalogue.get(catalogueId);
+                cb.onMessage("Checking catalog: " + catalogueId);
 
-                SpeciesInfo info = listSpeciesCatalogue(ftp, catalogueId, lv.version, cataloguePath);
-
-                MagDbItem item = new MagDbItem(catalogueId, "MGYG");
-                item.resetMgygMap();
-                if (info.parentToChildren != null) {
-                    for (String parent : info.parentToChildren.keySet()) {
-                        for (String child : info.parentToChildren.get(parent)) {
-                            item.addMgygName(parent, child);
+                try {
+                    LatestVersion lv = findLatestVersion(ftp, cataloguePath, cb);
+                    if (lv == null) {
+                        if (local != null) {
+                            out.add(local);
+                            cb.onMessage("No remote version for " + catalogueId + "; keeping the saved record");
+                        } else {
+                            cb.onMessage("Skipping (no versions): " + catalogueId);
                         }
+                        cb.onProgress(processed, Math.max(total, 1));
+                        continue;
+                    }
+
+                    if (savedRecordMatchesRemote(local, lv.version)) {
+                        out.add(local);
+                        cb.onMessage(catalogueId + " " + lv.version + " matches the saved record");
+                        cb.onProgress(processed, Math.max(total, 1));
+                        continue;
+                    }
+
+                    String savedVersion = local == null ? null : local.getCatalogueVersion();
+                    out.add(noteRemoteVersion(local, catalogueId, lv.version, lv.date));
+                    if (savedVersion == null || savedVersion.isEmpty()) {
+                        cb.onMessage(catalogueId + " " + lv.version
+                                + " found. Genome groups are read when this version is downloaded.");
+                    } else {
+                        cb.onMessage(catalogueId + " " + lv.version + " is newer than saved " + savedVersion
+                                + ". Saved catalogue kept; genome groups are read on download.");
+                    }
+                } catch (IOException catalogueError) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new IOException("Interrupted during repository discovery", catalogueError);
+                    }
+                    if (local != null) {
+                        out.add(local);
+                        cb.onMessage("Could not refresh " + catalogueId + " (" + catalogueError.getMessage()
+                                + "); keeping the saved record");
+                    } else {
+                        cb.onMessage("Skipping " + catalogueId + " (" + catalogueError.getMessage() + ")");
+                    }
+                    if (!ftp.reconnect(cb)) {
+                        keepUnseenLocalCatalogues(localByCatalogue, seen, out, cb);
+                        cb.onMessage("FTP connection lost; kept the remaining saved catalogues.");
+                        return out.toArray(new MagDbItem[0]);
                     }
                 }
-                item.addVersion(lv.version, info.speciesCount, lv.date, false);
-                out.add(item);
-
-                cb.onProgress(processed, total);
+                cb.onProgress(processed, Math.max(total, 1));
             }
+
+            keepUnseenLocalCatalogues(localByCatalogue, seen, out, cb);
 
             cb.onMessage("Discovery completed (" + out.size() + " catalogues).");
             return out.toArray(new MagDbItem[0]);
@@ -97,189 +214,144 @@ public final class MGYGRepositoryService {
             cb.onError(e);
             throw e;
         } finally {
-            try {
-                if (ftp.isConnected()) {
-                    ftp.logout();
-                    ftp.disconnect();
-                }
-            } catch (Exception ignored) {
+            ftp.close();
+        }
+    }
+
+    private static void keepUnseenLocalCatalogues(HashMap<String, MagDbItem> localByCatalogue,
+                                                  Set<String> seen,
+                                                  List<MagDbItem> out,
+                                                  ProgressCallback cb) {
+        for (MagDbItem local : localByCatalogue.values()) {
+            if (local.getCatalogueID() != null && !seen.contains(local.getCatalogueID())) {
+                out.add(local);
+                cb.onMessage("Keeping saved catalogue not listed remotely: " + local.getCatalogueID());
             }
         }
     }
 
-    /**
-     * Compare remote latest versions against local configured items.
-     * Mirrors legacy behavior:
-     * - If local catalogue+version matches latest: keep local item unchanged
-     * - If catalogue exists but version differs: reuse local item object but reset map and add new version with localAvailable=true
-     * - If new catalogue: create new MagDbItem and add new version with localAvailable=true
-     */
-    public static MagDbItem[] compareRepositories(MagDbItem[] localItems, ProgressCallback cb) throws IOException {
-        Objects.requireNonNull(localItems, "localItems");
-        if (cb == null) cb = new ProgressCallback.NoOp();
-
-        HashMap<String, MagDbItem> localByCatalogue = new HashMap<>();
-        for (MagDbItem li : localItems) {
-            if (li != null && li.getCatalogueID() != null) {
-                localByCatalogue.put(li.getCatalogueID(), li);
-            }
+    static boolean isRetryableListingFailure(IOException error) {
+        if (error == null || Thread.currentThread().isInterrupted()) {
+            return false;
         }
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return true;
+    }
 
+    private static FTPClient openClient() {
         FTPClient ftp = new FTPClient();
-        List<MagDbItem> out = new ArrayList<>();
+        ftp.setConnectTimeout((int) CONNECT_TIMEOUT.toMillis());
+        ftp.setDefaultTimeout((int) LIST_TIMEOUT.toMillis());
+        ftp.setDataTimeout(LIST_TIMEOUT);
+        ftp.setControlKeepAliveTimeout(Duration.ofMinutes(1));
+        return ftp;
+    }
 
-        try {
-            cb.onMessage("Connecting to " + SERVER + " ...");
-            ftp.connect(SERVER, PORT);
-            ftp.login(USER, PASS);
-            ftp.enterLocalPassiveMode();
-            cb.onMessage("Connected.");
+    private static final class FtpSession {
+        private FTPClient client;
 
-            FTPFile[] catalogues = ftp.listFiles(MGNIFY_ROOT);
-            if (catalogues == null) {
-                return new MagDbItem[0];
-            }
+        FtpSession(FTPClient client) {
+            this.client = client;
+        }
 
-            int total = catalogues.length;
-            int processed = 0;
+        void connect() throws IOException {
+            client.connect(SERVER, PORT);
+            client.setSoTimeout((int) LIST_TIMEOUT.toMillis());
+            client.login(USER, PASS);
+            client.enterLocalPassiveMode();
+        }
 
-            for (FTPFile cat : catalogues) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new IOException("Interrupted during repository comparison");
-                }
-                if (cat == null || !cat.isDirectory()) {
-                    continue;
-                }
-
-                String catalogueId = cat.getName();
-                String cataloguePath = MGNIFY_ROOT + "/" + catalogueId;
-                processed++;
-
-                cb.onMessage("Checking catalog: " + catalogueId);
-
-                LatestVersion lv = findLatestVersion(ftp, cataloguePath);
-                if (lv == null) {
-                    continue;
-                }
-
-                MagDbItem local = localByCatalogue.get(catalogueId);
-                if (local != null && safeEq(local.getCatalogueVersion(), lv.version)) {
-                    out.add(local);
-                    cb.onProgress(processed, total);
-                    continue;
-                }
-
-                MagDbItem item = (local != null) ? local : new MagDbItem(catalogueId, "MGYG");
-                item.resetMgygMap();
-
-                SpeciesInfo info = listSpeciesCatalogue(ftp, catalogueId, lv.version, cataloguePath);
-                if (info.parentToChildren != null) {
-                    for (String parent : info.parentToChildren.keySet()) {
-                        for (String child : info.parentToChildren.get(parent)) {
-                            item.addMgygName(parent, child);
-                        }
-                    }
-                }
-
-                // localAvailable=true here means "update available" in the current GUI semantics
-                item.addVersion(lv.version, info.speciesCount, lv.date, true);
-                out.add(item);
-
-                cb.onProgress(processed, total);
-            }
-
-            cb.onMessage("Comparison completed.");
-            return out.toArray(new MagDbItem[0]);
-        } catch (IOException e) {
-            cb.onError(e);
-            throw e;
-        } finally {
+        boolean reconnect(ProgressCallback cb) {
+            close();
+            client = openClient();
             try {
-                if (ftp.isConnected()) {
-                    ftp.logout();
-                    ftp.disconnect();
+                connect();
+                cb.onMessage("Reconnected to " + SERVER);
+                return true;
+            } catch (IOException e) {
+                cb.onMessage("Reconnect failed: " + e.getMessage());
+                return false;
+            }
+        }
+
+        FTPFile[] listFiles(String path, ProgressCallback cb) throws IOException {
+            try {
+                return client.listFiles(path);
+            } catch (IOException first) {
+                if (!isRetryableListingFailure(first)) {
+                    throw first;
+                }
+                cb.onMessage("FTP listing stalled (" + first.getMessage() + "); reconnecting");
+                if (!reconnect(cb)) {
+                    throw first;
+                }
+                return client.listFiles(path);
+            }
+        }
+
+        void close() {
+            try {
+                if (client != null && client.isConnected()) {
+                    client.logout();
+                    client.disconnect();
                 }
             } catch (Exception ignored) {
             }
         }
     }
 
-    private static boolean safeEq(String a, String b) {
-        if (a == null && b == null) return true;
-        if (a == null || b == null) return false;
-        return a.equals(b);
+    private static boolean isCatalogueName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.ROOT);
+        return !lower.equals(".") && !lower.equals("..");
     }
 
-    private static LatestVersion findLatestVersion(FTPClient ftp, String cataloguePath) throws IOException {
-        FTPFile[] versions = ftp.listFiles(cataloguePath);
+    private static int[] versionNumbers(String name) {
+        String raw = name;
+        if (raw != null && !raw.isEmpty() && (raw.charAt(0) == 'v' || raw.charAt(0) == 'V')) {
+            raw = raw.substring(1);
+        }
+        if (raw == null || raw.isEmpty()) {
+            return new int[0];
+        }
+        String[] parts = raw.split("\\.");
+        int[] numbers = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            try {
+                numbers[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                numbers[i] = 0;
+            }
+        }
+        return numbers;
+    }
+
+    private static LatestVersion findLatestVersion(FtpSession ftp, String cataloguePath, ProgressCallback cb) throws IOException {
+        FTPFile[] versions = ftp.listFiles(cataloguePath, cb);
         if (versions == null || versions.length == 0) return null;
 
         String bestName = null;
-        Calendar bestTs = null;
         Date bestDate = null;
 
         for (FTPFile f : versions) {
-            if (f == null) continue;
+            if (f == null || !f.isDirectory()) continue;
             String name = f.getName();
-            if (name == null) continue;
+            if (!isCatalogueVersionName(name)) continue;
 
-            // Skip obvious non-version entries if any (defensive)
-            String lower = name.toLowerCase(Locale.ROOT);
-            if (lower.equals(".") || lower.equals("..")) continue;
-
-            Calendar ts = f.getTimestamp();
-            if (bestTs == null || (ts != null && ts.after(bestTs))) {
-                bestTs = ts;
+            if (bestName == null || compareCatalogueVersions(name, bestName) > 0) {
                 bestName = name;
-                bestDate = ts != null ? ts.getTime() : null;
+                bestDate = f.getTimestamp() != null ? f.getTimestamp().getTime() : new Date();
             }
         }
 
         if (bestName == null) return null;
         return new LatestVersion(bestName, bestDate);
-    }
-
-    private static SpeciesInfo listSpeciesCatalogue(FTPClient ftp, String catalogueId, String version, String cataloguePath) throws IOException {
-        String versionPath = cataloguePath + "/" + version;
-        FTPFile[] versionEntries = ftp.listFiles(versionPath);
-        if (versionEntries == null) {
-            return new SpeciesInfo(0, new HashMap<>());
-        }
-
-        HashMap<String, List<String>> parentToChildren = new HashMap<>();
-        int speciesCount = 0;
-
-        for (FTPFile ve : versionEntries) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new IOException("Interrupted during species catalogue listing");
-            }
-            if (ve == null) continue;
-            if (!"species_catalogue".equals(ve.getName())) continue;
-
-            String speciesRoot = versionPath + "/species_catalogue";
-            FTPFile[] parents = ftp.listFiles(speciesRoot);
-            if (parents == null) {
-                break;
-            }
-
-            for (FTPFile p : parents) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new IOException("Interrupted during species catalogue listing");
-                }
-                if (p == null || !p.isDirectory()) continue;
-                String parent = p.getName();
-                FTPFile[] children = ftp.listFiles(speciesRoot + "/" + parent);
-                if (children == null) continue;
-                for (FTPFile c : children) {
-                    if (c == null || !c.isDirectory()) continue;
-                    String child = c.getName();
-                    parentToChildren.computeIfAbsent(parent, k -> new ArrayList<>()).add(child);
-                    speciesCount++;
-                }
-            }
-        }
-
-        return new SpeciesInfo(speciesCount, parentToChildren);
     }
 
     private static final class LatestVersion {
@@ -291,15 +363,4 @@ public final class MGYGRepositoryService {
             this.date = date;
         }
     }
-
-    private static final class SpeciesInfo {
-        final int speciesCount;
-        final HashMap<String, List<String>> parentToChildren;
-
-        SpeciesInfo(int speciesCount, HashMap<String, List<String>> parentToChildren) {
-            this.speciesCount = speciesCount;
-            this.parentToChildren = parentToChildren;
-        }
-    }
 }
-

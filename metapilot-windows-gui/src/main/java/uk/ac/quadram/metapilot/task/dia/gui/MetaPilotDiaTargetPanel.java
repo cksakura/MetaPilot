@@ -55,8 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.lang.management.ManagementFactory;
-import com.sun.management.OperatingSystemMXBean;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNTask;
@@ -82,6 +81,8 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 	private CheckBox acetyProNCheckBox;
 	private CheckBox phosphoSTYCheckBox;
 	private CheckBox kGGCheckBox;
+	private CheckBox intensityNormalizationCheckBox;
+	private CheckBox matchBetweenRunsCheckBox;
 
 	// Library Generation Panel Components
 	private ComboBox<Float> peptideDetectabilityComboBox;
@@ -314,9 +315,9 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 		row3.setVgrow(Priority.ALWAYS);
 		mainGrid.getRowConstraints().addAll(row1, row2, row3);
 
-		// Thread Count Settings (spans both columns)
-		TitledPane threadSection = createThreadCountSection();
-		mainGrid.add(threadSection, 0, 0, 2, 1);
+		VBox topSections = new VBox(15, createThreadCountSection(), createQuantificationSection(),
+				createModificationsSection());
+		mainGrid.add(topSections, 0, 0, 2, 1);
 
 		// Row 2: Taxa Selection Panel (left) | Function Selection Panel (right)
 		TitledPane taxaSection = createTaxaSelectionPanel();
@@ -361,12 +362,13 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 		threadsComboBox.setOnAction(e -> updateParameterView());
 		threadBox.getChildren().addAll(threadsLabel, threadsComboBox);
 
-		// Modification row: all six DIA-NN modifications in one line
+		section.getChildren().addAll(threadBox);
+		return ParameterSection.create("Performance", section);
+	}
+
+	private TitledPane createModificationsSection() {
 		HBox modsBox = new HBox(10);
 		modsBox.setAlignment(Pos.CENTER_LEFT);
-
-		Label modsLabel = new Label("Modifications:");
-		modsLabel.setStyle("-fx-font-weight: bold;");
 
 		mExcisionCheckBox = new CheckBox("M excision");
 		mExcisionCheckBox.setSelected(true);
@@ -393,16 +395,48 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 		kGGCheckBox.setOnAction(e -> updateParameterView());
 
 		modsBox.getChildren().addAll(
-				modsLabel,
 				mExcisionCheckBox,
 				carbamiCCheckBox,
 				oxidationMCheckBox,
 				acetyProNCheckBox,
 				phosphoSTYCheckBox,
 				kGGCheckBox);
+		return ParameterSection.create("Modifications", modsBox);
+	}
 
-		section.getChildren().addAll(threadBox, modsBox);
-		return ParameterSection.create("Performance & Modifications", section);
+	private TitledPane createQuantificationSection() {
+		intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+		intensityNormalizationCheckBox.setSelected(true);
+		intensityNormalizationCheckBox.setTooltip(new Tooltip(
+				"Equalises each file's total intensity in the reported DIA-NN quantification search. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design."));
+		intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+		matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+		matchBetweenRunsCheckBox.setSelected(true);
+		matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+				"Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run."));
+		matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+		return ParameterSection.create("Quantification",
+				new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox));
+	}
+
+	private void applyQuantificationFromUI(MetaParameterDiaTg params) {
+		if (params == null) {
+			return;
+		}
+		params.setDiannNormalize(intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+		params.setDiannMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
+	}
+
+	private void applyQuantificationToUI(MetaParameterDiaTg params) {
+		if (params == null) {
+			return;
+		}
+		if (intensityNormalizationCheckBox != null) {
+			intensityNormalizationCheckBox.setSelected(params.isDiannNormalize());
+		}
+		if (matchBetweenRunsCheckBox != null) {
+			matchBetweenRunsCheckBox.setSelected(params.isDiannMbr());
+		}
 	}
 
 	private TitledPane createLibraryGenerationPanel() {
@@ -1474,6 +1508,7 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 			if (kGGCheckBox != null) {
 				metaParameterDiaTarget.setKGG(kGGCheckBox.isSelected());
 			}
+			applyQuantificationFromUI(metaParameterDiaTarget);
 
 			// Set DIA Target specific parameters
 			metaParameterDiaTarget.setTargetLibraryName(
@@ -1579,6 +1614,7 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 			if (kGGCheckBox != null) {
 				metaParameterDiaTarget.setKGG(kGGCheckBox.isSelected());
 			}
+			applyQuantificationFromUI(metaParameterDiaTarget);
 
 			// Set DIA Target specific parameters (use defaults if UI components are null)
 			metaParameterDiaTarget.setTargetLibraryName(
@@ -1877,6 +1913,7 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 			if (kGGCheckBox != null) {
 				kGGCheckBox.setSelected(params.isKGG());
 			}
+			applyQuantificationToUI(params);
 
 			// Check if the saved database matches the currently selected database
 			boolean databaseMatches = false;
@@ -2845,9 +2882,8 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 		LOGGER.debug("[DIA Target] taxaGenomeSet size: " + taxaGenomeSet.size());
 		LOGGER.debug("[DIA Target] funcProSet size: " + funcProSet.size());
 
-		long totalMemorySize = ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())
-				.getTotalMemorySize() / 1024 / 1024 / 1024;
-		ExecutorService es = Executors.newFixedThreadPool((int) totalMemorySize / 2);
+		ExecutorService es = Executors.newFixedThreadPool(
+				ExternalWorkBudget.fileReadThreads(taxaGenomeSet.size(), Runtime.getRuntime().availableProcessors()));
 
 		ConcurrentHashMap<String, Float> pepMap = new ConcurrentHashMap<>();
 		for (String genome : taxaGenomeSet) {
@@ -2973,9 +3009,8 @@ public class MetaPilotDiaTargetPanel extends AbstractWorkflowPanel<MetaParameter
 	private void createLibraryFiles(File predictedFile, HashSet<String> taxaGenomeSet, HashSet<String> funcProSet,
 			HashSet<String> selectedTaxa, HashSet<String> selectedFunctions, float threshold, String resultDir,
 			String libraryName) throws Exception {
-		long totalMemorySize = ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())
-				.getTotalMemorySize() / 1024 / 1024 / 1024;
-		ExecutorService es = Executors.newFixedThreadPool((int) totalMemorySize / 2);
+		ExecutorService es = Executors.newFixedThreadPool(
+				ExternalWorkBudget.fileReadThreads(taxaGenomeSet.size(), Runtime.getRuntime().availableProcessors()));
 
 		// Debug output
 		Platform.runLater(() -> {

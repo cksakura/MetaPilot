@@ -127,7 +127,7 @@ Skip: `psms.tsv` larger than 200 bytes.
 
 ## Step 6. Quantification (`R/combined/`)
 
-Label-free: FlashLFQ with match-between-runs and normalisation.
+Label-free: FlashLFQ. Normalisation (`flashlfq_normalize`) and match-between-runs (`flashlfq_mbr`) are on by default and independent. Normalisation equalises each file's total intensity and should be off when that total is the measurement. Match-between-runs off zeros `Detection Type` `MBR` intensities after FlashLFQ. The isobaric reference-channel median does not follow either switch.
 
 | File | Content | Used by |
 |---|---|---|
@@ -141,7 +141,7 @@ Isobaric labelling adds `ms2_intensity.tsv` (reporter intensities per PSM) and
 `IsobaricQuantifiedPeptides.tsv` (`Sequence	Base Sequence	Protein Groups`, `Intensity_<raw>_<label>`...,
 `Detection Type_<raw>`...), which then replaces `QuantifiedPeptides.tsv` as the step 7 input.
 
-Skip: `QuantifiedPeptides.tsv` exists and is non-empty.
+Skip: `QuantifiedPeptides.tsv` exists, is non-empty, `FlashLfqSettings.toml` records the same `Normalize` value as `flashlfq_normalize`, and `flashlfq_quant_choices.tsv` records the same `mbr` value as `flashlfq_mbr`. A missing choices file counts as match-between-runs on. A different normalisation or match-between-runs choice reruns FlashLFQ. Turning match-between-runs back on after it was stripped reruns FlashLFQ, because those intensities were zeroed.
 
 ## Step 7. Post-analysis
 
@@ -266,7 +266,11 @@ reports are refreshed.
 
 Root `<result>/fragpipe_MAG_search/`, same `search_results/`, `combined/`, step 7 files and headers
 (same writers). Differences: search and quantification by FragPipe (input
-`combined/combined_modified_peptide.tsv` and FragPipe `psm.tsv`; score = hyperscore); decoy prefix
+`combined/combined_modified_peptide.tsv` and FragPipe `psm.tsv`; score = hyperscore).
+IonQuant normalisation (`ionquant_normalization`) and match-between-runs (`ionquant_mbr`)
+default to on. Open-search combined always writes `ionquant.mbr=0`. A continued run reruns
+the combined search when `combined.workflow` does not already record the effective values.
+Decoy prefix
 for genome and protein scoring is `shuf_`; MS/MS counts from FragPipe spectral counts;
 `Peptide IDs` columns filled; no `genome_rank_scores_runinfo.txt`; the GUI generates the HTML
 report twice (headless runner, then GUI with `metainfo.tsv`).

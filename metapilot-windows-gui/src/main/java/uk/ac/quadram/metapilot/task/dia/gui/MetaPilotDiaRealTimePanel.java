@@ -69,6 +69,8 @@ public class MetaPilotDiaRealTimePanel extends VBox {
     private CheckBox acetyProNCheckBox;
     private CheckBox phosphoSTYCheckBox;
     private CheckBox kGGCheckBox;
+    private CheckBox intensityNormalizationCheckBox;
+    private CheckBox matchBetweenRunsCheckBox;
 
     // Separate panels for library and model generation
     private DiaLibraryGenerationPanel libraryGenerationPanel;
@@ -301,7 +303,9 @@ public class MetaPilotDiaRealTimePanel extends VBox {
         leftColumn.getChildren().addAll(
             createSectionTitle("Database Settings"),
             magDatabasePanel,
-            createWorkflowAndThreadSection()
+            createWorkflowAndThreadSection(),
+            createQuantificationSection(),
+            createModificationsSection()
         );
         libraryGenerationPanel = new DiaLibraryGenerationPanel(consoleOutput, true);
         libraryGenerationPanel.setParameterUpdateCallback(() -> updateParameterView());
@@ -1289,12 +1293,13 @@ public class MetaPilotDiaRealTimePanel extends VBox {
         threadsBox.getChildren().addAll(threadsLabel, threadsComboBox);
         settingsGrid.add(threadsBox, 1, 0);
 
-        // Modification row: all six DIA-NN modifications in one line
+        section.getChildren().addAll(settingsGrid);
+        return ParameterSection.create("Workflow & Performance", section);
+    }
+
+    private TitledPane createModificationsSection() {
         HBox modsBox = new HBox(10);
         modsBox.setAlignment(Pos.CENTER_LEFT);
-
-        Label modsLabel = new Label("Modifications:");
-        modsLabel.setStyle("-fx-font-weight: bold;");
 
         mExcisionCheckBox = new CheckBox("M excision");
         mExcisionCheckBox.setSelected(true);
@@ -1321,19 +1326,48 @@ public class MetaPilotDiaRealTimePanel extends VBox {
         kGGCheckBox.setOnAction(e -> updateParameterView());
 
         modsBox.getChildren().addAll(
-                modsLabel,
                 mExcisionCheckBox,
                 carbamiCCheckBox,
                 oxidationMCheckBox,
                 acetyProNCheckBox,
                 phosphoSTYCheckBox,
                 kGGCheckBox);
+        return ParameterSection.create("Modifications", modsBox);
+    }
 
-        // Place modification row spanning both columns underneath workflow/threads
-        settingsGrid.add(modsBox, 0, 1, 2, 1);
+    private TitledPane createQuantificationSection() {
+        intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+        intensityNormalizationCheckBox.setSelected(true);
+        intensityNormalizationCheckBox.setTooltip(new Tooltip(
+                "Equalises each file's total intensity in the reported DIA-NN quantification search. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design."));
+        intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+        matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+        matchBetweenRunsCheckBox.setSelected(true);
+        matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+                "Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run."));
+        matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+        return ParameterSection.create("Quantification",
+                new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox));
+    }
 
-        section.getChildren().addAll(settingsGrid);
-        return ParameterSection.create("Workflow, Performance & Modifications", section);
+    private void applyQuantificationFromUI(MetaParameterDiaRT params) {
+        if (params == null) {
+            return;
+        }
+        params.setDiannNormalize(intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+        params.setDiannMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
+    }
+
+    private void applyQuantificationToUI(MetaParameterDiaRT params) {
+        if (params == null) {
+            return;
+        }
+        if (intensityNormalizationCheckBox != null) {
+            intensityNormalizationCheckBox.setSelected(params.isDiannNormalize());
+        }
+        if (matchBetweenRunsCheckBox != null) {
+            matchBetweenRunsCheckBox.setSelected(params.isDiannMbr());
+        }
     }
 
     private void updateParameterView() {
@@ -1601,6 +1635,7 @@ public class MetaPilotDiaRealTimePanel extends VBox {
             if (kGGCheckBox != null) {
                 metaParameterDiaRT.setKGG(kGGCheckBox.isSelected());
             }
+            applyQuantificationFromUI(metaParameterDiaRT);
             
             // Set real-time specific parameters
             if (monitorFolderField != null && monitorFolderField.getText() != null && !monitorFolderField.getText().trim().isEmpty()) {
@@ -1743,6 +1778,7 @@ public class MetaPilotDiaRealTimePanel extends VBox {
         if (kGGCheckBox != null) {
             kGGCheckBox.setSelected(params.isKGG());
         }
+        applyQuantificationToUI(params);
         
         // Apply MAG database settings
         if (params.getMagDbItem() != null && magDatabasePanel != null) {

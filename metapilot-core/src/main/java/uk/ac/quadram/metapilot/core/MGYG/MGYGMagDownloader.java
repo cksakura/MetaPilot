@@ -42,14 +42,14 @@ public final class MGYGMagDownloader {
     private MGYGMagDownloader() {
     }
 
-    public static void downloadCatalogue(String catalogueId,
-                                         String version,
-                                         File outputDir,
-                                         boolean resume,
-                                         int threads,
-                                         int waitHours,
-                                         ProgressCallback cb) throws IOException {
-        downloadCatalogue(catalogueId, version, outputDir, resume, threads, waitHours, false, true, cb);
+    public static int downloadCatalogue(String catalogueId,
+                                        String version,
+                                        File outputDir,
+                                        boolean resume,
+                                        int threads,
+                                        int waitHours,
+                                        ProgressCallback cb) throws IOException {
+        return downloadCatalogue(catalogueId, version, outputDir, resume, threads, waitHours, false, true, cb);
     }
 
     /**
@@ -59,7 +59,8 @@ public final class MGYGMagDownloader {
      *                             reported and leaves the MAG database usable.
      * @param deleteProteinArchive delete {@code uhgp-100.tar.gz} once prepared
      */
-    public static void downloadCatalogue(String catalogueId,
+    /** @return number of genomes in the catalogue */
+    public static int downloadCatalogue(String catalogueId,
                                          String version,
                                          File outputDir,
                                          boolean resume,
@@ -180,6 +181,7 @@ public final class MGYGMagDownloader {
 
         cb.onMessage("MGYG download complete.");
         cb.onComplete(versionDir);
+        return genomeEntries.size();
     }
 
     /**

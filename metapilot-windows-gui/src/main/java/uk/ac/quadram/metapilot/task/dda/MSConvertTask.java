@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.Logger;
 
 import javafx.scene.control.ProgressBar;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters.ToolType;
 import uk.ac.quadram.metapilot.spectra.Spectrum;
@@ -74,7 +75,11 @@ public class MSConvertTask extends MetaAbstractTask {
 			File msconvertFile = new File(mrp.getToolPath(ToolType.MSCONVERT));
 			if (msconvertFile.exists()) {
 
-				ExecutorService es = Executors.newFixedThreadPool(metaPar.getThreadCount());
+				int convertPool = ExternalWorkBudget.conversionProcesses(metaPar.getThreadCount(),
+						extractRawList.size());
+				logger.info(getTaskName() + ": converting " + extractRawList.size() + " file(s), " + convertPool
+						+ " at a time");
+				ExecutorService es = Executors.newFixedThreadPool(convertPool);
 
 				for (int i = 0; i < extractRawList.size(); i++) {
 

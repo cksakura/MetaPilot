@@ -36,6 +36,7 @@ import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.task.dia.DeepComprehensivePaths;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeCommonSupport;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeStopRule;
@@ -1143,13 +1144,16 @@ public final class DiaMarkerDeepPerFileHeadlessRunner {
             LOGGER.error("{}: preparing the combined search libraries failed", TASK_NAME, e);
             return false;
         }
+        File prMatrix = new File(combinedDir, "combined.pr_matrix.tsv");
+        File pgMatrix = new File(combinedDir, "combined.pg_matrix.tsv");
+        DiannReportedQuant.prepare(combinedDir, params, combinedParquet, prMatrix, pgMatrix);
         boolean ok = DeepIterativeCommonSupport.ensureCombinedParquet(combinedParquet, () -> {
             try {
                 DiannParameter diannPar = DiaMarkerHeadlessRunner.buildDiannPar(params);
                 diannPar.setThreads(params.getThreadCount());
                 diannPar.setMatrices(true);
                 diannPar.setRelaxed_prot_inf(true);
-                diannPar.setReanalyse(true);
+                DiannReportedQuant.apply(diannPar, params);
                 diannPar.setExportDecoy(true);
 
                 DiaLibSearchPar libSearchPar = new DiaLibSearchPar();
@@ -1167,6 +1171,7 @@ public final class DiaMarkerDeepPerFileHeadlessRunner {
             }
         });
         if (ok) {
+            DiannReportedQuant.record(combinedDir, params);
             reportProgress(cb, PROGRESS_COMBINED_END);
         }
         return ok;

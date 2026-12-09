@@ -37,6 +37,19 @@ public final class OpenSearchSpectra {
 		return input != null && input.getName().toLowerCase(Locale.ROOT).endsWith(".mzml");
 	}
 
+	/**
+	 * Thermo {@code .raw} or Bruker {@code .d}. MSFragger writes
+	 * {@code <run>_uncalibrated.mzML} only for these, and only when
+	 * {@code write_uncalibrated_mzml} is on.
+	 */
+	public static boolean isVendor(File input) {
+		if (input == null) {
+			return false;
+		}
+		String name = input.getName().toLowerCase(Locale.ROOT);
+		return name.endsWith(".raw") || name.endsWith(".d");
+	}
+
 	/** True when the inputs are vendor files, which MSFragger must convert; false for mzML inputs. */
 	public static boolean needsConversion(List<File> inputs) throws IOException {
 		int mzml = 0;
@@ -92,6 +105,23 @@ public final class OpenSearchSpectra {
 	public static boolean isReadable(File input, File resultRoot) {
 		File f = readable(input, resultRoot);
 		return f.isFile() && f.length() > 0;
+	}
+
+	/**
+	 * The result copy is already in place, or MSFragger has just written
+	 * {@code <run>_uncalibrated.mzML} beside the input and this moves it there.
+	 * False when neither file exists.
+	 */
+	public static boolean collectIfWritten(File input, File resultRoot) throws IOException {
+		if (isMzml(input) || isReadable(input, resultRoot)) {
+			return true;
+		}
+		File produced = uncalibratedOutput(input);
+		if (!produced.isFile() || produced.length() == 0) {
+			return false;
+		}
+		collect(input, resultRoot);
+		return true;
 	}
 
 	/** Where MSFragger writes the uncalibrated mzML for a vendor input: beside it. */

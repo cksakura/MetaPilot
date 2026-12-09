@@ -173,9 +173,9 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 		nameColumn.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getIdentifier()));
 		nameColumn.setPrefWidth(150);
 
-		TableColumn<MagDbItem, Number> speciesColumn = new TableColumn<>("Species Count");
-		speciesColumn.setCellValueFactory(data -> new SimpleIntegerProperty(data.getValue().getSpeciesCount()));
-		speciesColumn.setPrefWidth(100);
+		TableColumn<MagDbItem, String> speciesColumn = new TableColumn<>("Species Count");
+		speciesColumn.setCellValueFactory(data -> new SimpleStringProperty(speciesCountText(data.getValue())));
+		speciesColumn.setPrefWidth(140);
 
 		// Add columns to table
 		mgnifyTable.getColumns().addAll(availableColumn, idColumn, nameColumn, speciesColumn);
@@ -190,29 +190,41 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 			}
 		});
 
-		// Add Check MGnify button and progress bar
+		// Add Check MGnify button, progress bar, and a live status line
 		HBox buttonBox = new HBox(10);
+		buttonBox.setAlignment(Pos.CENTER_LEFT);
 		Button checkButton = new Button("Check MGnify");
 		ProgressBar progressBar = new ProgressBar(0);
 		progressBar.setPrefWidth(300);
 		buttonBox.getChildren().addAll(checkButton, progressBar);
+		Label checkStatusLabel = new Label("");
+		checkStatusLabel.setWrapText(true);
+		checkStatusLabel.setMaxWidth(Double.MAX_VALUE);
+		VBox checkStatusBox = new VBox(6, buttonBox, checkStatusLabel);
 
 		// Set up the Check MGnify action
 		checkButton.setOnAction(e -> {
 			checkButton.setDisable(true);
 			progressBar.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
 
-			// Create MGYGFtpTaskJavaFX for repository discovery
-			MGYGFtpTaskJavaFX checkTask = new MGYGFtpTaskJavaFX();
+			// Reuse the saved catalogues so an unchanged version keeps its species count,
+			// genome list, repository path, models, and peptide libraries.
+			MagDbItem[] known = magDbItems == null ? null : magDbItems[0];
+			MGYGFtpTaskJavaFX checkTask = (known != null && known.length > 0)
+					? new MGYGFtpTaskJavaFX(known)
+					: new MGYGFtpTaskJavaFX();
 
-			// Bind progress bar to task progress
+			// Bind progress bar and status text to the running task
 			progressBar.progressProperty().bind(checkTask.progressProperty());
+			checkStatusLabel.textProperty().bind(checkTask.messageProperty());
 
 			// Handle task completion
 			checkTask.setOnSucceeded(event -> {
 				checkButton.setDisable(false);
 				progressBar.progressProperty().unbind();
-				progressBar.setProgress(0);
+				progressBar.setProgress(1);
+				checkStatusLabel.textProperty().unbind();
+				checkStatusLabel.setText(checkTask.getMessage());
 
 				// Update the table with discovered repositories
 				MagDbItem[] repositories = checkTask.getRepositoryItems();
@@ -240,6 +252,8 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 				checkButton.setDisable(false);
 				progressBar.progressProperty().unbind();
 				progressBar.setProgress(0);
+				checkStatusLabel.textProperty().unbind();
+				checkStatusLabel.setText(checkTask.getMessage());
 
 				Throwable exception = checkTask.getException();
 				showAlert(Alert.AlertType.ERROR, "Check Failed", "Failed to check MGnify databases: "
@@ -250,6 +264,8 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 				checkButton.setDisable(false);
 				progressBar.progressProperty().unbind();
 				progressBar.setProgress(0);
+				checkStatusLabel.textProperty().unbind();
+				checkStatusLabel.setText(checkTask.getMessage());
 				showAlert(Alert.AlertType.INFORMATION, "Check Cancelled", "MGnify database check was cancelled");
 			});
 
@@ -263,9 +279,31 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 		VBox.setVgrow(mgnifyTable, Priority.ALWAYS);
 
 		// Add all components to panel
-		panel.getChildren().addAll(titleLabel, mgnifyTable, buttonBox);
+		panel.getChildren().addAll(titleLabel, mgnifyTable, checkStatusBox);
 
 		return panel;
+	}
+
+	/**
+	 * Species count for display. A version that has not been downloaded has no count yet,
+	 * so the cell says what to do instead of showing 0.
+	 */
+	private static String speciesCountText(MagDbItem item) {
+		if (item == null) {
+			return "";
+		}
+		if (item.isAvailable() && item.getSpeciesCount() > 0) {
+			return Integer.toString(item.getSpeciesCount());
+		}
+		MagDbItem.MagVersion used = item.getUsedVersion();
+		if (used != null && used.isLocalAvailable() && used.getCatalogueVersion() != null
+				&& !used.getCatalogueVersion().equals(item.getCatalogueVersion())) {
+			return "Update available";
+		}
+		if (!item.isAvailable()) {
+			return "Not downloaded";
+		}
+		return Integer.toString(item.getSpeciesCount());
 	}
 
 	/**
@@ -626,7 +664,7 @@ public class MagDbConfigPanelJavaFX extends BorderPane {
 
 			// Update text fields
 			if (spCountTextField != null) {
-				spCountTextField.setText(String.valueOf(selectedItem.getSpeciesCount()));
+				spCountTextField.setText(speciesCountText(selectedItem));
 			}
 
 			if (latestVerTextField != null) {

@@ -88,6 +88,17 @@ public class MetaDiaMonitorTask extends MetaDiaTask {
 		this.consolePanel = consolePanel;
 	}
 
+	@Override
+	protected void setTaskCount() {
+		int threads = Math.max(1, this.threadCount);
+		DeepIterativeCommonSupport.PoolDecision decision = DeepIterativeCommonSupport
+				.computeDeepPerFilePoolSizeHpc(Integer.MAX_VALUE, threads);
+		this.maxTaskCount = Math.max(1, decision.poolSize);
+		logger.info(
+				"DIA real-time budget: parallel={}, perTaskThreads={}, effectiveMemoryGB={}, source={}",
+				decision.poolSize, decision.perTaskThreads, decision.effectiveMemoryGB, decision.memorySourceDetail);
+	}
+
 	protected void initial() {
 		this.magDb = ((MetaParameterDiaRT) metaPar).getMagDbItem();
 		this.threadCount = metaPar.getThreadCount();

@@ -19,6 +19,8 @@ import uk.ac.quadram.metapilot.task.dia.par.MetaParameterDiaMarker;
 import uk.ac.quadram.metapilot.task.mag.MagDbItem;
 import uk.ac.quadram.metapilot.task.mag.MagDbItemResolver;
 import uk.ac.quadram.metapilot.task.par.BaseParameterIO;
+import uk.ac.quadram.metapilot.task.par.HpcRunOverrides;
+import uk.ac.quadram.metapilot.task.par.MetaBaseParameter;
 import uk.ac.quadram.metapilot.task.par.ParameterIORegistry;
 import uk.ac.quadram.metapilot.workflow.WorkflowType;
 
@@ -40,6 +42,11 @@ final class HpcStudyRunner {
     }
 
     static int validateStudy(String paramsFile, String resourcesOverride, String magdbOverride) {
+        return validateStudy(paramsFile, resourcesOverride, magdbOverride, null, null);
+    }
+
+    static int validateStudy(String paramsFile, String resourcesOverride, String magdbOverride,
+            String inputDir, String outputDir) {
         try {
             HpcSiteConfig.ensureSiteConfig(false);
             Path resourcesCfg = HpcSiteConfig.resolveResourcesConfigPath(resourcesOverride);
@@ -57,6 +64,10 @@ final class HpcStudyRunner {
             if (loaded == null) {
                 System.err.println("ERROR: failed to load study parameters from: " + new File(paramsFile).getAbsolutePath());
                 return 2;
+            }
+            int override = applyInputOutputOverride(loaded, inputDir, outputDir, true);
+            if (override != 0) {
+                return override;
             }
 
             String workflow = readWorkflowType(paramsFile);
@@ -95,11 +106,16 @@ final class HpcStudyRunner {
     }
 
     static int runStudy(String paramsFile, String resourcesOverride, String magdbOverride) {
-        return runStudy(paramsFile, resourcesOverride, magdbOverride, 0);
+        return runStudy(paramsFile, resourcesOverride, magdbOverride, 0, null, null);
     }
 
     static int runStudy(String paramsFile, String resourcesOverride, String magdbOverride,
             int fragpipeParallelTasksOverride) {
+        return runStudy(paramsFile, resourcesOverride, magdbOverride, fragpipeParallelTasksOverride, null, null);
+    }
+
+    static int runStudy(String paramsFile, String resourcesOverride, String magdbOverride,
+            int fragpipeParallelTasksOverride, String inputDir, String outputDir) {
         PrintWriter log = null;
         PrintStream originalErr = System.err;
         try {
@@ -109,7 +125,7 @@ final class HpcStudyRunner {
             MagDbItemResolver.setDefaultConfigFile(magdbCfg.toFile());
             ParameterIORegistry.registerAllParameterIOs();
 
-            int validation = validateStudy(paramsFile, resourcesOverride, magdbOverride);
+            int validation = validateStudy(paramsFile, resourcesOverride, magdbOverride, inputDir, outputDir);
             if (validation != 0) {
                 return validation;
             }
@@ -118,6 +134,10 @@ final class HpcStudyRunner {
             if (loaded == null) {
                 System.err.println("ERROR: failed to reload study parameters after validation: " + new File(paramsFile).getAbsolutePath());
                 return 2;
+            }
+            int override = applyInputOutputOverride(loaded, inputDir, outputDir, false);
+            if (override != 0) {
+                return override;
             }
             String workflow = readWorkflowType(paramsFile);
             MetaPilotResourceConfig rc = MetaPilotResourceConfig.load(resourcesCfg);
@@ -430,6 +450,30 @@ final class HpcStudyRunner {
     // ── logging helpers ──────────────────────────────────────────────────────
 
     private static final SimpleDateFormat LOG_DATE = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+
+    private static int applyInputOutputOverride(Object loaded, String inputDir, String outputDir, boolean announce) {
+        boolean hasInput = inputDir != null && !inputDir.isBlank();
+        boolean hasOutput = outputDir != null && !outputDir.isBlank();
+        if (!hasInput && !hasOutput) {
+            return 0;
+        }
+        if (!(loaded instanceof MetaBaseParameter)) {
+            System.err.println("ERROR: --input and --out require a study parameter file with a raw-file list.");
+            return 2;
+        }
+        try {
+            HpcRunOverrides.apply((MetaBaseParameter) loaded, inputDir, outputDir);
+        } catch (IllegalArgumentException e) {
+            System.err.println("ERROR: " + e.getMessage());
+            return 2;
+        }
+        if (announce) {
+            MetaBaseParameter params = (MetaBaseParameter) loaded;
+            System.out.println("Using --input and --out instead of the raw files and output directory in the parameter file: "
+                    + params.getMetadata().getRawFileCount() + " file(s) -> " + params.getResult());
+        }
+        return 0;
+    }
 
     private static File resolveResultDir(Object loaded) {
         if (loaded instanceof MetaParameterDia) {

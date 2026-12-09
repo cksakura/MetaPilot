@@ -1,8 +1,8 @@
 # MetaPilot
 
-Source repository for MetaPilot 1.2.0, a metaproteomics workflow for DDA and DIA. MAG-aware workflows select genomes from a catalogue, build a sample-specific database or library, and search that reduced space. The user install and the HPC getting-started guide live in the release repository. This file explains how the workflows operate.
+Source repository for MetaPilot 1.2.1, a metaproteomics workflow for DDA and DIA. MAG-aware workflows select genomes from a catalogue, build a sample-specific database or library, and search that reduced space. The user install and the HPC getting-started guide live in the release repository. This file explains how the workflows operate.
 
-The version under development is 1.2.0. User-facing changes are listed in [CHANGELOG.md](CHANGELOG.md). The open-search design history is in [docs/developer/opensearch-changelog.md](docs/developer/opensearch-changelog.md).
+The current version is 1.2.1. User-facing changes are listed in [CHANGELOG.md](CHANGELOG.md). The open-search design history is in [docs/developer/opensearch-changelog.md](docs/developer/opensearch-changelog.md).
 
 ## Modules
 

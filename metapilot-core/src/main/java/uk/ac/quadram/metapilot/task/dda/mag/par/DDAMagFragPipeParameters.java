@@ -306,4 +306,23 @@ public class DDAMagFragPipeParameters extends MetaBaseParameter {
         return null;
     }
 
+    /**
+     * IonQuant cross-run normalisation ({@code ionquant.normalization}). On by
+     * default. Open and closed search both honor this switch.
+     */
+    private boolean ionquantNormalization = true;
+    /**
+     * IonQuant match-between-runs ({@code ionquant.mbr}). On by default for closed
+     * search. Open search always writes 0: FragPipe documents MBR as closed-search only.
+     */
+    private boolean ionquantMbr = true;
+
+    public boolean isIonquantNormalization() { return ionquantNormalization; }
+    public void setIonquantNormalization(boolean ionquantNormalization) {
+        this.ionquantNormalization = ionquantNormalization;
+    }
+
+    public boolean isIonquantMbr() { return ionquantMbr; }
+    public void setIonquantMbr(boolean ionquantMbr) { this.ionquantMbr = ionquantMbr; }
+
 }

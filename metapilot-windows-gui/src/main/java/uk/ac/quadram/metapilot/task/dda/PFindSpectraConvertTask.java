@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.logging.log4j.Logger;
 
 import uk.ac.quadram.metapilot.core.runner.MzmlSummaryFileWriter;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.dbSearch.pfind.PFindTask;
 import javafx.scene.control.ProgressBar;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
@@ -161,8 +162,10 @@ public class PFindSpectraConvertTask extends MetaAbstractTask {
 			logger.info("pFind binary directory: " + pFindBin.getAbsolutePath());
 			logger.info("pFind binary exists: " + pFindBin.exists());
 
-			PFindTask pFindTask = new PFindTask(pFindBin, metaPar.getThreadCount());
 			String[] extractRaws = extractRawList.toArray(new String[extractRawList.size()]);
+			int convertPool = ExternalWorkBudget.conversionProcesses(metaPar.getThreadCount(), extractRaws.length);
+			logger.info("Converting " + extractRaws.length + " raw file(s), " + convertPool + " at a time");
+			PFindTask pFindTask = new PFindTask(pFindBin, convertPool);
 			logger.info("Calling pFindTask.extract() with spectra directory: " + spectraDirFile.getAbsolutePath());
 			pFindTask.extract(spectraDirFile.getAbsolutePath(), extractRaws);
 			logger.info("Calling pFindTask.run() with " + extractRaws.length + " files");
@@ -221,8 +224,11 @@ public class PFindSpectraConvertTask extends MetaAbstractTask {
 						+ " file(s) with legacy extract (no pParse2Plus)...");
 				startWatchServiceLoop();
 				String[] unconvertedRaws = unconvertedRawList.toArray(new String[unconvertedRawList.size()]);
-				pFindTask.extractWithoutPParse2Plus(spectraDirFile.getAbsolutePath(), unconvertedRaws);
-				pFindTask.run(unconvertedRaws.length);
+				int retryPool = ExternalWorkBudget.conversionProcesses(metaPar.getThreadCount(), unconvertedRaws.length);
+				logger.info("Retrying conversion " + retryPool + " file(s) at a time");
+				PFindTask retryTask = new PFindTask(pFindBin, retryPool);
+				retryTask.extractWithoutPParse2Plus(spectraDirFile.getAbsolutePath(), unconvertedRaws);
+				retryTask.run(unconvertedRaws.length);
 				waitedSeconds = 0;
 				while (completedFiles.get() < totalFiles && waitedSeconds < timeoutSeconds) {
 					try {

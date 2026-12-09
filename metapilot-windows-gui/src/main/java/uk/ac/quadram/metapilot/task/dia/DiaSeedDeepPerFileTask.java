@@ -1,5 +1,6 @@
 package uk.ac.quadram.metapilot.task.dia;
 
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.core.dia.PeptideListLibrarySupport;
 
 import java.io.BufferedReader;
@@ -462,6 +463,9 @@ public class DiaSeedDeepPerFileTask extends DiaSeedCoreTask {
 		if (finalLibs == null) {
 			return false;
 		}
+		File combinedPepMatrix = new File(combinedDir, "combined.pr_matrix.tsv");
+		File combinedProMatrix = new File(combinedDir, "combined.pg_matrix.tsv");
+		DiannReportedQuant.prepare(combinedDir, metaPar, combinedParquet, combinedPepMatrix, combinedProMatrix);
 		boolean combinedOk = DeepIterativeCommonSupport.ensureCombinedParquet(combinedParquet, () -> {
 			diaLibSearchPar.setMbr(true);
 			diaLibSearchPar.setDiaFiles(finalSearchFiles);
@@ -470,7 +474,7 @@ public class DiaSeedDeepPerFileTask extends DiaSeedCoreTask {
 			diannPar.setThreads(threadCount);
 			diannPar.setMatrices(true);
 			diannPar.setRelaxed_prot_inf(true);
-			diannPar.setReanalyse(true);
+			DiannReportedQuant.apply(diannPar, metaPar);
 			diannPar.setExportDecoy(true);
 			diaNNTask.addTask(diannPar, diaLibSearchPar, combinedParquet.getAbsolutePath(), finalLibs);
 			diaNNTask.run(finalSearchFiles.length * 12);
@@ -487,6 +491,7 @@ public class DiaSeedDeepPerFileTask extends DiaSeedCoreTask {
 		this.resultFolderFile = base;
 		this.quan_pep_file = new File(combinedDir, "combined.pr_matrix.tsv");
 		this.quan_pro_file = new File(combinedDir, "combined.pg_matrix.tsv");
+		DiannReportedQuant.record(combinedDir, metaPar);
 		logger.info(getTaskName() + ": deep seed combined search completed: {} ({} bytes)",
 				combinedParquet.getAbsolutePath(), combinedParquet.length());
 		return true;
@@ -585,6 +590,7 @@ public class DiaSeedDeepPerFileTask extends DiaSeedCoreTask {
 			diannPar.setThreads(threadCount);
 			diannPar.setMatrices(true);
 			diannPar.setRelaxed_prot_inf(true);
+			diannPar.setCrossRunNormalization(true);
 			diannPar.setReanalyse(true);
 			diannPar.setExportDecoy(true);
 			diaNNTask.addTask(diannPar, diaLibSearchPar, roundParquet.getAbsolutePath(),
@@ -799,18 +805,22 @@ public class DiaSeedDeepPerFileTask extends DiaSeedCoreTask {
 				(roundParquet, combinedSpeclibPath, files, reanalyse) -> {
 					if (initialSearchSeparate) {
 						File roundDir = roundParquet.getParentFile();
-						int maxConcurrent = DeepIterativeCommonSupport.computeMaxConcurrentTasks();
+						DeepIterativeCommonSupport.PoolDecision decision = DeepIterativeCommonSupport
+								.computeDeepPerFilePoolSizeHpc(files.length, threadCount);
+						logger.info(getTaskName() + ": per-file DIA-NN round, {} at a time, {} threads each",
+								decision.poolSize, decision.perTaskThreads);
 						for (int i = 0; i < files.length; i++) {
 							File pf = new File(roundDir, "per_file_" + i + ".parquet");
 							if (pf.exists() && pf.length() > 0) {
 								continue;
 							}
 							DiaNNNoQuantLibrarySearchService.configureNoQuantSearch(
-									diannPar, diaLibSearchPar, new String[] { files[i] }, threadCount, reanalyse, false);
+									diannPar, diaLibSearchPar, new String[] { files[i] }, decision.perTaskThreads,
+									reanalyse, false);
 							diaNNTask.addNoQuantLibTask(diannPar, diaLibSearchPar, pf.getAbsolutePath(),
 									combinedSpeclibPath);
 						}
-						diaNNTask.run(maxConcurrent, files.length * 12);
+						diaNNTask.run(decision.poolSize, files.length * 12);
 					} else {
 						DiaNNNoQuantLibrarySearchService.configureNoQuantSearch(
 								diannPar, diaLibSearchPar, files, threadCount, reanalyse, false);

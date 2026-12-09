@@ -85,6 +85,8 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 	private CheckBox acetyProNCheckBox;
 	private CheckBox phosphoSTYCheckBox;
 	private CheckBox kGGCheckBox;
+	private CheckBox intensityNormalizationCheckBox;
+	private CheckBox matchBetweenRunsCheckBox;
 
 	private DiaLibraryPanelNoModel libraryPanel;
 	private MetadataConfigurationPanel metadataConfigurationPanel;
@@ -211,6 +213,7 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 			if (acetyProNCheckBox != null) metaParameterDia.setAcetyProN(acetyProNCheckBox.isSelected());
 			if (phosphoSTYCheckBox != null) metaParameterDia.setPhosphoSTY(phosphoSTYCheckBox.isSelected());
 			if (kGGCheckBox != null) metaParameterDia.setKGG(kGGCheckBox.isSelected());
+			applyQuantificationFromUI(metaParameterDia);
 			boolean peptideEnabledByMode = mode != DiaRefinementMode.DIRECT;
 			if (usePeptideRoundCheckBox != null) {
 				metaParameterDia.setUsePeptideBasedRound(peptideEnabledByMode && usePeptideRoundCheckBox.isSelected());
@@ -423,6 +426,7 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 		leftColumn = new VBox(15);
 		leftColumn.setMinWidth(430);
 		TitledPane diaSettingsSection = createDiaSettingsSection();
+		TitledPane quantificationSection = createQuantificationSection();
 		TitledPane modificationsSection = createModificationsSection();
 
 		Label controlsPlaceholderLabel = new Label("Available after a MAG database is selected");
@@ -430,7 +434,8 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 		libraryControlsPlaceholder = ParameterSection.create("Spectral Library Generation", controlsPlaceholderLabel);
 		libraryControlsPlaceholder.setMinHeight(100);
 
-		leftColumn.getChildren().addAll(diaSettingsSection, modificationsSection, libraryControlsPlaceholder);
+		leftColumn.getChildren().addAll(diaSettingsSection, quantificationSection, modificationsSection,
+				libraryControlsPlaceholder);
 		VBox.setVgrow(libraryControlsPlaceholder, Priority.ALWAYS);
 		GridPane.setVgrow(leftColumn, Priority.ALWAYS);
 
@@ -587,6 +592,41 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 
 		section.getChildren().addAll(checkboxesBox);
 		return ParameterSection.create("Modifications", section);
+	}
+
+	private TitledPane createQuantificationSection() {
+		intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+		intensityNormalizationCheckBox.setSelected(true);
+		intensityNormalizationCheckBox.setTooltip(new Tooltip(
+				"Equalises each file's total intensity in the reported DIA-NN quantification search. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design. Library building and identification-only searches stay unchanged."));
+		intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+		matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+		matchBetweenRunsCheckBox.setSelected(true);
+		matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+				"Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run. This applies to the reported quantification search."));
+		matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+		return ParameterSection.create("Quantification",
+				new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox));
+	}
+
+	private void applyQuantificationFromUI(MetaParameterDia params) {
+		if (params == null) {
+			return;
+		}
+		params.setDiannNormalize(intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+		params.setDiannMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
+	}
+
+	private void applyQuantificationToUI(MetaParameterDia params) {
+		if (params == null) {
+			return;
+		}
+		if (intensityNormalizationCheckBox != null) {
+			intensityNormalizationCheckBox.setSelected(params.isDiannNormalize());
+		}
+		if (matchBetweenRunsCheckBox != null) {
+			matchBetweenRunsCheckBox.setSelected(params.isDiannMbr());
+		}
 	}
 
 	private VBox createMagDbStatusPanel() {
@@ -895,6 +935,7 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 			if (acetyProNCheckBox != null) metaParameterDia.setAcetyProN(acetyProNCheckBox.isSelected());
 			if (phosphoSTYCheckBox != null) metaParameterDia.setPhosphoSTY(phosphoSTYCheckBox.isSelected());
 			if (kGGCheckBox != null) metaParameterDia.setKGG(kGGCheckBox.isSelected());
+			applyQuantificationFromUI(metaParameterDia);
 			boolean peptideEnabledByMode = mode != DiaRefinementMode.DIRECT;
 			if (usePeptideRoundCheckBox != null) {
 				metaParameterDia.setUsePeptideBasedRound(peptideEnabledByMode && usePeptideRoundCheckBox.isSelected());
@@ -1428,6 +1469,7 @@ public class MetaPilotDiaSeedPanel extends AbstractWorkflowPanel<MetaParameterDi
 		if (acetyProNCheckBox != null) acetyProNCheckBox.setSelected(params.isAcetyProN());
 		if (phosphoSTYCheckBox != null) phosphoSTYCheckBox.setSelected(params.isPhosphoSTY());
 		if (kGGCheckBox != null) kGGCheckBox.setSelected(params.isKGG());
+		applyQuantificationToUI(params);
 		if (usePeptideRoundCheckBox != null) usePeptideRoundCheckBox.setSelected(params.isUsePeptideBasedRound());
 		if (detectabilityThresholdField != null) {
 			detectabilityThresholdField.setText(String.valueOf(params.getPeptideDetectabilityThreshold()));

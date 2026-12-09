@@ -62,7 +62,7 @@ Shift columns in these files: `id_group`, `shift_state`, `shift_site` (1-based),
 
 | File | Content |
 |---|---|
-| `combined/QuantifiedPeptides.tsv` | FlashLFQ intensities of the main result. |
+| `combined/QuantifiedPeptides.tsv` | FlashLFQ intensities of the main result. Normalisation (`flashlfq_normalize`) and match-between-runs (`flashlfq_mbr`) are on by default. Normalisation equalises each file's total intensity and should be off when that total is the measurement. Match-between-runs off zeros `Detection Type` `MBR` intensities after FlashLFQ, because the executable cannot turn that off. `flashlfq_quant_choices.tsv` records the choice; a missing file means match-between-runs was on. |
 | `final_peptides.tsv` | Peptides of the main result with intensities and razor protein; last columns `Shift explanation`, `Shift state`, `Shift class`. |
 | `combined/set_aside_peptides.tsv` | The set-aside PSMs per base peptide, reason and shift mass. |
 | `excluded_evidence/peptides.tsv` | Main-result peptides with no confident genome (kept out of protein and genome tables). |

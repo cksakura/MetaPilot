@@ -2,11 +2,13 @@
 
 All notable user-facing changes to MetaPilot are documented here.
 
-## 1.2.0 - Unreleased
+## 1.2.1 - 2026-12-09
 
-Planned release after the open-search strategy is finalized.
+Follows the released 1.2.0. Existing parameter files and finished result folders stay valid. New controls keep the previous behaviour unless they are changed.
 
 ### Added
+
+- **Quantification normalisation and match-between-runs switches.** Both default to on, so an existing parameter file and an existing result stay as they were. Set normalisation off when total intensity is the measurement (biomass, total protein, or a growth design such as RapidAIM): it equalises each file's total intensity. On PXD012724 the ciprofloxacin/DMSO total-intensity ratio was 0.71 with FlashLFQ normalisation and 0.15 without, matching the paper's 0.15. The two switches are independent. FlashLFQ (open search and pFind label-free) uses `flashlfq_normalize` and `flashlfq_mbr`; FlashLFQ 2.0.0.308 cannot turn match-between-runs off, so off zeros intensities whose detection type is `MBR` and records the choice in `flashlfq_quant_choices.tsv`. A missing choices file counts as match-between-runs on. FragPipe IonQuant uses `ionquant_normalization` and `ionquant_mbr`; open-search combined stays match-between-runs off because FragPipe supports that only for closed search. DIA-NN uses `diann_normalize` (`--no-norm`) and `diann_mbr` (`--reanalyse`) on the reported quant search only. The open-search, pFind, FragPipe, DIA Seed, Marker, Target, and Real-Time panels expose both as checkboxes, on by default. Identification-only searches, library builds, the substitution side quantification, Sage, MaxQuant, and the pFind isobaric reference-channel median do not follow these switches.
 
 - **PSM coverage option for DDA MAG genome selection (pFind, FragPipe, and open search).** Evidence and ranking are unchanged. Automatic (Focus or Comprehensive) remains the default and, with default settings, selects the same genomes as before this option. "At a PSM coverage" keeps genomes until a user-set share of the marker PSMs is explained, with the coverage and step-guard rule adopted from MetaLab-MAG (J Proteome Res 2023). It is not the MetaLab-MAG workflow: MetaPilot still ranks by marker-peptide gain. The control is labelled "When to stop adding genomes".
 - Parameter keys `genome_selection_strategy` (`PSM coverage`), `genome_selection_psm_coverage` (default 0.95), `genome_selection_step_guard` (default 0.001; 0 switches the guard off; allowed 0 to 0.002) and `genome_selection_max_genomes` (default 300). The step-guard control shows a percentage (default 0.1%, range 0–0.2%, steps of 0.01 percentage points) and the parameter file stores the fraction. A parameter file without the new keys keeps automatic Focus or Comprehensive selection.
@@ -36,6 +38,7 @@ Sage uses the same genome-selection service, but its panel is not changed here. 
 
 ### Fixed
 
+- **Concurrent pFind, Sage, DIA-NN and RAW conversion no longer treat Threads as a licence to start one process per core.** A search or conversion now takes a memory share (32 GB per pFind or Sage search, 8 GB per RAW conversion, 30 GB per DIA-NN), keeps 15% of memory for the OS, and divides the Threads value across the processes that actually start. pFind and Sage are also capped at 4 searches at a time, and conversion at 8 files at a time, because those tools share one installation or one database index. On a 256 GB machine with Threads set to 60 this is 4 pFind searches of 15 threads, not 51 searches of 2. `pfind-mag --parallel-tasks` can only lower that ceiling. Sage is given `RAYON_NUM_THREADS` so each process no longer takes every core. Desktop per-file DIA rounds use the same budget as the command-line deep-per-file path.
 - **Open-search genome selection no longer discards the marker evidence of sparse samples.** Stage-1 rescoring fitted its logistic model with almost no regularisation. On marker searches with a few hundred confident PSMs the coefficients diverged, target probabilities rounded to exactly 1.0, decoys tied with targets, and rescoring kept 0 PSMs, so no sample database was built. On PXD066732 this zeroed files that the engine-score cut had given 120 to 890 marker PSMs. Stage 1 now uses ridge 0.1 and ranks on the logit; replayed on 20 PXD066732 marker searches, every collapsed file kept at least its engine-score count, and the largest files moved by under 1.5%. Identification (stage 2) is unchanged. An existing sample database is reused: delete `marker/<sample>.fasta` to select a sample again, and its stage-2 searches then rerun because they are older than the new database. A sample skipped for lack of stage-1 evidence has no database and is selected again on the next run.
 - **Open-search identification reproducible across runs.** DIA-NN 1.8.1
   predicts slightly different intensities and iRT on every multithreaded run.
@@ -44,6 +47,7 @@ Sage uses the same genome-selection service, but its panel is not changed here. 
   genomes across the 1% gate. Predictions now run as fixed 5,000-precursor
   slices, each in its own single-threaded DIA-NN, several at a time. The
   output depends on the input alone, not on the thread count.
+- **Check MGnify no longer walks every genome folder.** The button used to list `species_catalogue` on `ftp.ebi.ac.uk`, one directory at a time, before the table could update, and one stalled listing aborted the whole check. It now lists catalogue and version folders only. A saved catalogue whose version still matches is kept as it is, including the species count, genome list, repository path, models, and peptide libraries. A newer remote version is recorded on that same record; its genome list is read when that version is downloaded. A listing that stalls is retried once, and a catalogue that still cannot be reached keeps its saved record so the rest of the check continues.
 - **CLI log size.** Without a configuration file, logback (bundled through a
   dependency) logged at DEBUG, and the Parquet export wrote one line per field:
   49 GB for one faecal run. The CLI now ships a `logback.xml` that keeps

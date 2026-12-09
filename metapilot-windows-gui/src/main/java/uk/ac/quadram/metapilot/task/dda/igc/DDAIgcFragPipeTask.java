@@ -5,7 +5,6 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -15,14 +14,12 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import org.apache.commons.io.FileUtils;
 import org.apache.logging.log4j.Logger;
 
 import javafx.application.Platform;
 import javafx.scene.control.ProgressBar;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters.ToolType;
 import uk.ac.quadram.metapilot.spectra.io.MSConvertor;
@@ -31,7 +28,9 @@ import uk.ac.quadram.metapilot.task.dda.MetaDbReducerTask;
 import uk.ac.quadram.metapilot.task.dda.igc.par.DDAIgcFragPipeParameters;
 import uk.ac.quadram.metapilot.dbSearch.fragpipe.FragPipeTask;
 import uk.ac.quadram.metapilot.dbSearch.fragpipe.FragpipePepReader;
+import uk.ac.quadram.metapilot.core.opensearch.OpenSearchSpectra;
 import uk.ac.quadram.metapilot.core.prodb.FastaManager;
+import uk.ac.quadram.metapilot.core.runner.MzmlSummaryFileWriter;
 import uk.ac.quadram.metapilot.dbSearch.fragpipe.FragPipePSM;
 import uk.ac.quadram.metapilot.dbSearch.fragpipe.FragpipeWorkflow;
 import uk.ac.quadram.metapilot.task.io.pep.MetaPeptide;
@@ -147,7 +146,7 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 
 	@Override
 	protected String getVersion() {
-		return "1.2.0";
+		return "1.2.1";
 	}
 
 	/**
@@ -371,7 +370,8 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 		}
 
 		// Use multiple threads for conversion
-		int threadCount = Math.min(filesToConvert.size(), fragPipeParams.getThreadCount());
+		int threadCount = ExternalWorkBudget.conversionProcesses(fragPipeParams.getThreadCount(),
+				filesToConvert.size());
 		ExecutorService executor = Executors.newFixedThreadPool(threadCount);
 
 		logger.info("Processing {} files using {} threads", filesToConvert.size(), threadCount);
@@ -498,7 +498,8 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 		}
 
 		// Use multiple threads for conversion
-		int threadCount = Math.min(filesToConvert.size(), fragPipeParams.getThreadCount());
+		int threadCount = ExternalWorkBudget.conversionProcesses(fragPipeParams.getThreadCount(),
+				filesToConvert.size());
 		ExecutorService executor = Executors.newFixedThreadPool(threadCount);
 
 		logger.info("Converting {} mzML files to MGF using {} threads", filesToConvert.size(), threadCount);
@@ -576,6 +577,47 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 
 		logger.info("All mzML files converted successfully to MGF format");
 		return true;
+	}
+
+	private static boolean hasVendorInput(String[] files) {
+		if (files == null) {
+			return false;
+		}
+		for (String file : files) {
+			if (OpenSearchSpectra.isVendor(new File(file))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * mzML the identification rate is counted from. A {@code .raw} or {@code .d}
+	 * input uses the uncalibrated mzML MSFragger wrote, moved under the result
+	 * folder. Anything else uses the mzML already prepared for this run.
+	 */
+	private String[] spectraForIdentificationRate(File resultRoot) {
+		String[] counted = new String[rawFiles.length];
+		for (int i = 0; i < rawFiles.length; i++) {
+			File input = new File(rawFiles[i]);
+			try {
+				if (OpenSearchSpectra.isVendor(input) && OpenSearchSpectra.collectIfWritten(input, resultRoot)) {
+					counted[i] = OpenSearchSpectra.readable(input, resultRoot).getAbsolutePath();
+					logger.info("Spectra of {} for the identification rate: {}", input.getName(), counted[i]);
+					continue;
+				}
+			} catch (IOException e) {
+				logger.error("Could not collect the uncalibrated mzML of {}", input.getName(), e);
+			}
+			if (mzMLFiles != null && i < mzMLFiles.length && mzMLFiles[i] != null && new File(mzMLFiles[i]).isFile()
+					&& new File(mzMLFiles[i]).length() > 0) {
+				counted[i] = mzMLFiles[i];
+				continue;
+			}
+			logger.error("No mzML to count MS2 scans for {}", rawFiles[i]);
+			return null;
+		}
+		return counted;
 	}
 
 	/**
@@ -694,6 +736,7 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 			if (!this.quan_pep_file.exists() || !this.quan_pro_file.exists()) {
 				File workflowFile = new File(combinedFile, "fragpipe.workflow");
 				try {
+					fragpipeWorkflow.setWriteUncalibratedMzml(hasVendorInput(rawFiles));
 					fragpipeWorkflow.export(workflowFile);
 				} catch (IOException e) {
 					// TODO Auto-generated catch block
@@ -712,89 +755,23 @@ public class DDAIgcFragPipeTask extends MetaPilotIgcTask {
 			}
 
 
-			File[] mzMLFiles = new File[rawFiles.length];
-			for (int i = 0; i < rawFiles.length; i++) {
-				File mzMLFile = null;
-				if (rawFiles[i].endsWith(".raw") || rawFiles[i].endsWith(".RAW")) {
-					mzMLFile = new File(
-							rawFiles[i].substring(0, rawFiles[i].length() - ".raw".length()) + "_uncalibrated.mzML");
-				} else if (rawFiles[i].endsWith(".d") || rawFiles[i].endsWith(".D")) {
-					mzMLFile = new File(
-							rawFiles[i].substring(0, rawFiles[i].length() - ".d".length()) + "_uncalibrated.mzML");
-				}
-				if (mzMLFile != null && mzMLFile.exists()) {
-					FileUtils.deleteQuietly(mzMLFile);
-				}
-			}
-
 			File rtFile = new File(spectraDirFile, "rt.txt");
 			File ms2CountFile = new File(spectraDirFile, "ms2Count.txt");
 
 			if (!rtFile.exists() || rtFile.length() == 0 || !ms2CountFile.exists() || ms2CountFile.length() == 0) {
-
+				String[] counted = spectraForIdentificationRate(searchResultDir);
+				if (counted == null) {
+					return false;
+				}
 				try {
-
-					PrintWriter rtWriter = new PrintWriter(rtFile);
-					PrintWriter ms2CountWriter = new PrintWriter(ms2CountFile);
-
-					rtWriter.println("FileName\tScannum\tRt");
-					ms2CountWriter.println("FileName\tMS2 count");
-
-					Pattern scanPattern = Pattern.compile("scan=(\\d+)");
-					Pattern rtPattern = Pattern.compile("name=\"scan start time\"\\s+value=\"([^\"]+)\"");
-
-					// Verify all files were converted successfully
-					for (int i = 0; i < mzMLFiles.length; i++) {
-						if (mzMLFiles[i] == null) {
-							logger.error("Failed to convert file: {}", rawFiles[i]);
-							rtWriter.close();
-							ms2CountWriter.close();
-
-							return false;
-						}
-
-						String fileName = mzMLFiles[i].getName();
-						fileName = fileName.substring(0, fileName.length() - "_uncalibrated.mzML".length());
-
-						int count = 0;
-						int scannum = 0;
-						boolean isMS2 = false;
-						BufferedReader reader = new BufferedReader(new FileReader(mzMLFiles[i]));
-						String line = null;
-						while ((line = reader.readLine()) != null) {
-							line = line.trim();
-							if (line.startsWith("<spectrum index=")) {
-								Matcher matcher = scanPattern.matcher(line);
-								if (matcher.find()) {
-									scannum = Integer.parseInt(matcher.group(1));
-								}
-								isMS2 = false;
-							} else if (line.endsWith("name=\"MSn spectrum\" value=\"\"/>")) {
-								count++;
-								isMS2 = true;
-							} else if (line.startsWith(
-									"<cvParam cvRef=\"MS\" accession=\"MS:1000016\" name=\"scan start time\"")) {
-								Matcher matcher = rtPattern.matcher(line);
-								double rt = -1;
-								if (matcher.find()) {
-									rt = Double.parseDouble(matcher.group(1));
-								}
-								if (isMS2) {
-									rtWriter.println(fileName + "\t" + scannum + "\t" + rt);
-								}
-							}
-						}
-						reader.close();
-						ms2CountWriter.println(fileName + "\t" + count);
+					if (!MzmlSummaryFileWriter.ensure(spectraDirFile, counted)) {
+						new File(spectraDirFile, "ms2Count.txt").delete();
+						new File(spectraDirFile, "rt.txt").delete();
+						logger.error(getTaskName() + ": writing retention time " + rtFile + " failed");
+						return false;
 					}
-
-					rtWriter.close();
-					ms2CountWriter.close();
 				} catch (IOException e) {
-					// TODO Auto-generated catch block
-					logger.error(getTaskName() + ": writing retention time " + rtFile + " failed");
-					System.err.println(format.format(new Date()) + "\t" + getTaskName() + ": writing retention time "
-							+ rtFile + " failed");
+					logger.error(getTaskName() + ": writing retention time " + rtFile + " failed", e);
 					return false;
 				}
 			}

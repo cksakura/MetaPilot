@@ -6,7 +6,6 @@ import java.io.FileFilter;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -16,9 +15,8 @@ import java.util.concurrent.ExecutionException;
 
 import org.apache.logging.log4j.Logger;
 
-import com.sun.management.OperatingSystemMXBean;
-
 import uk.ac.quadram.metapilot.core.mag.MagGenomeSelectionService;
+import uk.ac.quadram.metapilot.core.tools.ExternalWorkBudget;
 import uk.ac.quadram.metapilot.core.mod.IsobaricTag;
 import uk.ac.quadram.metapilot.core.runner.MagResultCheckpoints;
 import uk.ac.quadram.metapilot.core.variant.PFindVariantCandidateSource;
@@ -39,6 +37,7 @@ import javafx.application.Platform;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqPsmReader;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqQuanPepReader;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqQuanPeptide;
+import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqSettings;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqTask;
 import uk.ac.quadram.metapilot.quant.flashLFQ.FlashLfqPsm;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
@@ -211,15 +210,21 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 	}
 
 	protected void setTaskCount() {
-		long totalMemorySize = ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())
-				.getTotalMemorySize() / 1024 / 1024 / 1024;
-		this.maxTaskCount = (int) (totalMemorySize / 5);
-		if (this.maxTaskCount == 0) {
-			this.maxTaskCount = 1;
-		}
+		ExternalWorkBudget.Plan plan = pfindPlan(Integer.MAX_VALUE);
+		this.maxTaskCount = plan.parallelTasks;
 
-		System.out.println(format.format(new Date()) + "\t" + getTaskName() + ": the number of max memory is "
-				+ totalMemorySize + " GB, the max number of tasks is set as " + maxTaskCount);
+		System.out.println(format.format(new Date()) + "\t" + getTaskName() + ": pFind search budget is "
+				+ plan.parallelTasks + " searches at a time, " + plan.perTaskThreads + " threads each ("
+				+ plan.detectedMemoryGb + " GB detected, " + plan.budgetGb + " GB usable)");
+		logger.info(
+				"pFind search budget: at most {} searches, {} threads each, detectedMemoryGb={}, budgetGb={}",
+				plan.parallelTasks, plan.perTaskThreads, plan.detectedMemoryGb, plan.budgetGb);
+	}
+
+	/** Process count and cores for {@code workItems} pFind searches still to run. */
+	private ExternalWorkBudget.Plan pfindPlan(int workItems) {
+		int threads = this.threadCount > 0 ? this.threadCount : 1;
+		return ExternalWorkBudget.pfindSearch(ExternalWorkBudget.physicalMemoryBytes(), threads, workItems, 0);
 	}
 	
 	@Override
@@ -721,9 +726,10 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 			logger.info("Found {} files requiring new search out of {} total files", filesNeedingSearch,
 					this.pf2Files.length);
 
-			int threadPoolCount = maxTaskCount > filesNeedingSearch ? filesNeedingSearch : maxTaskCount;
+			ExternalWorkBudget.Plan plan = pfindPlan(filesNeedingSearch);
+			int threadPoolCount = plan.parallelTasks;
 			logger.info("Thread configuration: total={}, per-task={}, pool-size={}", threadCount,
-					threadCount / threadPoolCount + 1, threadPoolCount);
+					plan.perTaskThreads, threadPoolCount);
 
 			// Validate pFind installation and configuration
 			File pFindBinDir = pFindExe.getParentFile();
@@ -767,7 +773,7 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 			}
 
 			// Create PFindTask and perform searches
-			pFindTask.setTotalThread(threadCount / threadPoolCount + 1);
+			pFindTask.setTotalThread(plan.perTaskThreads);
 
 			// Get required parameters
 			MetaOpenPar mosp = magPfindParams.getMop();
@@ -818,7 +824,8 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 			logger.info("Starting WatchService monitoring for marker database search");
 			startWatchServiceLoop(separateResultFolders, MARKER_SEARCH_DIR, filter, filesNeedingSearch, 10, 38);
 
-			logger.info("Starting pFind execution with {} threads", threadPoolCount);
+			logger.info("Starting pFind execution: {} searches at a time, {} threads each", threadPoolCount,
+					plan.perTaskThreads);
 			pFindTask.run(threadPoolCount, separateResultFolders.length * 12);
 		} else {
 			logger.info("No new searches required, all results already exist");
@@ -980,9 +987,11 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 		MetaOpenPar mosp = magPfindParams.getMop();
 		String ms2Type = magPfindParams.getMs2ScanMode();
 		if (taskCount > 0) {
-			int totalThreadCount = magPfindParams.getThreadCount();
-			int threadPoolCount = maxTaskCount > taskCount ? taskCount : maxTaskCount;
-			int threadCount = totalThreadCount / threadPoolCount + 1;
+			ExternalWorkBudget.Plan plan = pfindPlan(taskCount);
+			int threadPoolCount = plan.parallelTasks;
+			int threadCount = plan.perTaskThreads;
+			logger.info("Sample-search thread configuration: total={}, per-task={}, pool-size={}",
+					magPfindParams.getThreadCount(), threadCount, threadPoolCount);
 
 			// Registered right before whichever branch's blocking pFindTask.run()
 			// call below actually produces pFind-Filtered.spectra (not after, and
@@ -1224,12 +1233,25 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 		String flashLFQ = mrp.getToolPath(ToolType.FLASHLFQ);
 		flashLfqTask = new FlashLfqTask(flashLFQ, magPfindParams.getThreadCount());
 		this.quan_pep_file = new File(combinedFile, "QuantifiedPeptides.tsv");
-		
-		if (!quan_pep_file.exists() || quan_pep_file.length() == 0) {
+		boolean normalize = magPfindParams.isFlashLfqNormalize();
+		boolean matchBetweenRuns = magPfindParams.isFlashLfqMbr();
+		String mode = "normalisation " + (normalize ? "on" : "off") + ", match-between-runs "
+				+ (matchBetweenRuns ? "on" : "off");
+		boolean current = quan_pep_file.isFile() && quan_pep_file.length() > 0
+				&& FlashLfqSettings.choicesMatch(combinedFile, normalize, matchBetweenRuns);
+
+		if (!current) {
+			if (quan_pep_file.isFile() && quan_pep_file.length() > 0) {
+				logger.info(getTaskName() + ": peptide quantification does not match " + mode + "; rerunning FlashLFQ");
+				System.out.println(format.format(new Date()) + "\t" + getTaskName()
+						+ ": peptide quantification does not match " + mode + "; rerunning FlashLFQ");
+			}
+			logger.info(getTaskName() + ": FlashLFQ " + mode);
+			System.out.println(format.format(new Date()) + "\t" + getTaskName() + ": FlashLFQ " + mode);
 
 			File msms = new File(combinedFile, "psms.tsv");
 			boolean lfqQuan = flashLfqTask.run(magPfindParams.getMetadata(), msms.getAbsolutePath(),
-					rawDir.getAbsolutePath(), true, true);
+					rawDir.getAbsolutePath(), true, normalize);
 			if (!lfqQuan) {
 
 				logger.info(getTaskName() + ": error in peptide and protein label-free quantification");
@@ -1247,12 +1269,22 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 
 					return false;
 				}
+				try {
+					int removed = FlashLfqSettings.recordRun(quan_pep_file, normalize, matchBetweenRuns);
+					if (!matchBetweenRuns) {
+						logger.info(getTaskName() + ": match-between-runs off; removed " + removed + " MBR intensities");
+					}
+				} catch (java.io.IOException e) {
+					logger.error(getTaskName() + ": could not record the FlashLFQ settings", e);
+					return false;
+				}
 			}
 		} else {
 			logger.info(getTaskName() + ": peptide quantification result has been found in " + quan_pep_file
-					+ ", go to next step");
+					+ ", " + mode + ", go to next step");
 			System.out.println(format.format(new Date()) + "\t" + getTaskName()
-					+ ": peptide quantification result has been found in " + quan_pep_file + ", go to next step");
+					+ ": peptide quantification result has been found in " + quan_pep_file + ", " + mode
+					+ ", go to next step");
 		}
 
 		logger.info(getTaskName() + ": peptide and protein quantification label-free finished");

@@ -227,6 +227,11 @@ public class MagDbItem {
 		}
 		return version.getSpeciesCount();
 	}
+
+	/** Latest catalogue version recorded for this item, including one that is not downloaded yet. */
+	public MagVersion getLatestVersion() {
+		return version;
+	}
 	
 	public void setAvailable() {
 		if (version != null) {
@@ -848,6 +853,10 @@ public class MagDbItem {
 
 		public int getSpeciesCount() {
 			return speciesCount;
+		}
+
+		public void setSpeciesCount(int speciesCount) {
+			this.speciesCount = speciesCount;
 		}
 
 		public Date getDate() {

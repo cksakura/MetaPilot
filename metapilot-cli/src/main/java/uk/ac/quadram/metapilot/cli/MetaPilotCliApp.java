@@ -213,11 +213,12 @@ public final class MetaPilotCliApp {
         }
 
         if (validateOnly) {
-            return HpcStudyRunner.validateStudy(paramsFile, cmd.getOptionValue("resources"), cmd.getOptionValue("magdb"));
+            return HpcStudyRunner.validateStudy(paramsFile, cmd.getOptionValue("resources"), cmd.getOptionValue("magdb"),
+                    cmd.getOptionValue("input"), cmd.getOptionValue("out"));
         }
         int fragpipeParallelTasks = parsePositiveIntOption(cmd, "fragpipe-parallel-tasks", "fragpipe-concurrency");
         return HpcStudyRunner.runStudy(paramsFile, cmd.getOptionValue("resources"), cmd.getOptionValue("magdb"),
-                fragpipeParallelTasks);
+                fragpipeParallelTasks, cmd.getOptionValue("input"), cmd.getOptionValue("out"));
     }
 
     private static int runDiaMarker(String[] args) {
@@ -280,6 +281,9 @@ public final class MetaPilotCliApp {
 
             if (p == null) {
                 System.err.println("ERROR: failed to load DIA Marker params from: " + new java.io.File(paramsFile).getAbsolutePath());
+                return 2;
+            }
+            if (applyInputOutputOverride(cmd, p) != 0) {
                 return 2;
             }
             if (cmd.hasOption("continue-with-successful-files")) {
@@ -398,6 +402,9 @@ public final class MetaPilotCliApp {
                 System.err.println("ERROR: failed to load DIA Marker params from: " + new java.io.File(paramsFile).getAbsolutePath());
                 return 2;
             }
+            if (applyInputOutputOverride(cmd, p) != 0) {
+                return 2;
+            }
             if (p.getMarkerRefinementMode() != uk.ac.quadram.metapilot.task.dia.DiaRefinementMode.DEEP_TOGETHER) {
                 System.out.println("NOTE: marker_mode in the params file is " + p.getMarkerRefinementMode().getPersistedValue()
                         + "; dia-marker-deep-entrapment always runs Deep together with entrapment");
@@ -506,6 +513,9 @@ public final class MetaPilotCliApp {
                             .loadParameters(new java.io.File(paramsFile));
             if (seedParams == null) {
                 System.err.println("ERROR: failed to load DIA Seed params from: " + new java.io.File(paramsFile).getAbsolutePath());
+                return 2;
+            }
+            if (applyInputOutputOverride(cmd, seedParams) != 0) {
                 return 2;
             }
             if (cmd.hasOption("seed-lib")) {
@@ -1945,6 +1955,18 @@ public final class MetaPilotCliApp {
         opts.addOption(Option.builder().longOpt("magdb").hasArg().argName("FILE").desc("MAG registry override (default: <install>/config/MAGDB_1_0.json)").build());
         opts.addOption(Option.builder().longOpt("fragpipe-parallel-tasks").hasArg().argName("N").desc("Override MAG FragPipe per-sample concurrent task count; warns if above memory-safe estimate").build());
         opts.addOption(Option.builder().longOpt("fragpipe-concurrency").hasArg().argName("N").desc("Alias for --fragpipe-parallel-tasks").build());
+        opts.addOption(Option.builder()
+                .longOpt("input")
+                .hasArg()
+                .argName("DIR")
+                .desc("Folder of raw files for this run. Requires --out. Replaces the raw-file list in --params; the JSON file is not modified.")
+                .build());
+        opts.addOption(Option.builder()
+                .longOpt("out")
+                .hasArg()
+                .argName("DIR")
+                .desc("Result folder for this run. Requires --input. Replaces output_directory in --params; the JSON file is not modified.")
+                .build());
         return opts;
     }
 
@@ -1957,8 +1979,13 @@ public final class MetaPilotCliApp {
                 "\n" + (validateOnly ? "Validate" : "Run") + " a headless study from a parameter JSON file.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar " + command
-                        + " --params /path/study_params.json\n",
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar " + command
+                        + " --params /path/study_params.json\n"
+                        + "\n"
+                        + "Keep the parameter file unchanged and choose the cohort on the command line:\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar " + command
+                        + " --params /path/study_params.json \\\n"
+                        + "    --input /data/cohorts/study1 --out /data/results/study1\n",
                 true
         );
     }
@@ -2209,7 +2236,8 @@ public final class MetaPilotCliApp {
                 .longOpt("parallel-tasks")
                 .hasArg()
                 .argName("N")
-                .desc("Raw files searched at the same time. Default: one per 5 GB of physical memory, as in the GUI")
+				.desc("Raw files searched at the same time. Default: 32 GB per search, 85% of memory, at most 4. "
+						+ "A larger N is lowered to that ceiling")
                 .build());
         opts.addOption(Option.builder()
                 .longOpt("genome-selection-strategy")
@@ -2475,7 +2503,43 @@ public final class MetaPilotCliApp {
                         + "alongside the standard taxonomy/functional annotation reports. Off by default; not "
                         + "available in the Windows GUI.")
                 .build());
+        opts.addOption(Option.builder()
+                .longOpt("input")
+                .hasArg()
+                .argName("DIR")
+                .desc("Folder of raw files for this run. Requires --out. Every supported raw file directly in "
+                        + "the folder is searched, and the raw-file list in --params is ignored. The JSON file "
+                        + "is not modified.")
+                .build());
+        opts.addOption(Option.builder()
+                .longOpt("out")
+                .hasArg()
+                .argName("DIR")
+                .desc("Result folder for this run. Requires --input. Replaces output_directory in --params. "
+                        + "The JSON file is not modified. DIA Marker still writes marker_focus, "
+                        + "marker_comprehensive, or marker_deep under this folder.")
+                .build());
         return opts;
+    }
+
+    /**
+     * @return 0 when the command has no cohort override or the override was applied, 2 when it is invalid
+     */
+    private static int applyInputOutputOverride(CommandLine cmd,
+            uk.ac.quadram.metapilot.task.par.MetaBaseParameter params) {
+        if (!cmd.hasOption("input") && !cmd.hasOption("out")) {
+            return 0;
+        }
+        try {
+            uk.ac.quadram.metapilot.task.par.HpcRunOverrides.apply(params,
+                    cmd.getOptionValue("input"), cmd.getOptionValue("out"));
+        } catch (IllegalArgumentException e) {
+            System.err.println("ERROR: " + e.getMessage());
+            return 2;
+        }
+        System.out.println("Using --input and --out instead of the raw files and output directory in the parameter file: "
+                + params.getMetadata().getRawFileCount() + " file(s) -> " + params.getResult());
+        return 0;
     }
 
     private static Options buildDiaSeedOptions() {
@@ -2653,11 +2717,11 @@ public final class MetaPilotCliApp {
                         + "  deepdetect-predict  Run DeepDetect PyTorch prediction (python main.py)\n"
                         + "  deepdetect-magdb    Predict peptides for all genomes in a MAG DB\n"
                         + "\nExamples:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar init\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar run --params /path/study_params.json\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar params-validate --params /path/study_params.json\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-check\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-download --help\n",
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar init\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar run --params /path/study_params.json\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar params-validate --params /path/study_params.json\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-check\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-download --help\n",
                 true
         );
     }
@@ -2670,7 +2734,7 @@ public final class MetaPilotCliApp {
                 "\nRun DeepDetect prediction using the Python entrypoint (main.py).",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar deepdetect-predict \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar deepdetect-predict \\\n"
                         + "    --input /path/genome.faa --output /path/genome.predicted.tsv\n",
                 true
         );
@@ -2686,7 +2750,7 @@ public final class MetaPilotCliApp {
                         + "Outputs: <out>/<catalogue>/<version>/predicted/*.predicted.tsv",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar deepdetect-magdb \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar deepdetect-magdb \\\n"
                         + "    --catalogue human-gut --version v2.0.2 --threads 4\n",
                 true
         );
@@ -2700,7 +2764,7 @@ public final class MetaPilotCliApp {
                 "\nValidate a MetaPilot resource configuration for Linux/HPC CLI execution.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-check --file ~/tools/metapilot/config/meta_resources.params\n",
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-check --file ~/tools/metapilot/config/meta_resources.params\n",
                 true
         );
     }
@@ -2714,15 +2778,15 @@ public final class MetaPilotCliApp {
                 options,
                 "\nExamples:\n"
                         + "  # Create a starter template (first time)\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-set --template --print\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-set --template --print\n"
                         + "\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-set \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-set \\\n"
                         + "    --set SYSTEM=linux --set RESOURCE_AUTO_DETECTED=true\n"
                         + "\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-set \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-set \\\n"
                         + "    --set DIANN=/opt/diann/diann-linux --set FRAGPIPE=/opt/fragpipe/bin/fragpipe --print\n"
                         + "\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar resources-set --unset BASE_PATH --dry-run --print\n",
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar resources-set --unset BASE_PATH --dry-run --print\n",
                 true
         );
     }
@@ -2757,7 +2821,7 @@ public final class MetaPilotCliApp {
                         + "The GUI menu may be hidden in a release build; this command is for HPC testing.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-opensearch \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-opensearch \\\n"
                         + "    --params /path/last_used_mag_opensearch_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json\n"
@@ -2780,7 +2844,7 @@ public final class MetaPilotCliApp {
                         + "genomes, excluded_evidence) and the current export columns.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-opensearch-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-opensearch-report \\\n"
                         + "    --params /path/mag_opensearch_analysis_parameters.json \\\n"
                         + "    --out /path/Qiao_12mix_v2final \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
@@ -2797,7 +2861,7 @@ public final class MetaPilotCliApp {
                 "\nRun the MAG+FragPipe workflow in headless mode (HAP search -> genome selection -> sample-specific search).",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-fragpipe \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-fragpipe \\\n"
                         + "    --params /path/last_used_mag_fragpipe_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json\n"
@@ -2808,14 +2872,14 @@ public final class MetaPilotCliApp {
                         + "separate CLI flag for it.\n"
                         + "\n"
                         + "Identification only (stop after ID, skip combined quantification search and all post-analysis export):\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-fragpipe \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-fragpipe \\\n"
                         + "    --params /path/last_used_mag_fragpipe_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
                         + "    --identification-only\n"
                         + "\n"
                         + "Also emit MetaAtlas long-format taxon_abundance.parquet / function_abundance.parquet:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-fragpipe \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-fragpipe \\\n"
                         + "    --params /path/last_used_mag_fragpipe_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2836,13 +2900,13 @@ public final class MetaPilotCliApp {
                         + "where it stopped.",
                 options,
                 "\nExample (Command Prompt, one line):\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar pfind-mag "
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar pfind-mag "
                         + "--params C:\\path\\last_used_mag_pfind_parameters.json "
                         + "--resources C:\\MetaPilot\\config\\meta_resources.params "
                         + "--magdb C:\\MetaPilot\\config\\MAGDB_1_0.json\n"
                         + "\n"
                         + "Same, writing to another folder and searching two raw files at a time:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar pfind-mag "
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar pfind-mag "
                         + "--params C:\\path\\last_used_mag_pfind_parameters.json "
                         + "--resources C:\\MetaPilot\\config\\meta_resources.params "
                         + "--magdb C:\\MetaPilot\\config\\MAGDB_1_0.json "
@@ -2867,19 +2931,19 @@ public final class MetaPilotCliApp {
                         + "result files are checked.",
                 options,
                 "\nExample (files at the same location the Windows GUI wrote them to):\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar pfind-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar pfind-mag-report \\\n"
                         + "    --params /path/last_used_mag_pfind_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json\n"
                         + "\n"
                         + "Explicit override (files copied elsewhere on the HPC machine):\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar pfind-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar pfind-mag-report \\\n"
                         + "    --params /path/last_used_mag_pfind_parameters.json \\\n"
                         + "    --quantified-peptides /data/transfer/combined/QuantifiedPeptides.tsv \\\n"
                         + "    --psms /data/transfer/combined/psms.tsv\n"
                         + "\n"
                         + "Also emit MetaAtlas long-format taxon_abundance.parquet / function_abundance.parquet:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar pfind-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar pfind-mag-report \\\n"
                         + "    --params /path/last_used_mag_pfind_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2907,7 +2971,7 @@ public final class MetaPilotCliApp {
                 options,
                 "\nCore/Focus/Comprehensive - HPC-local site config + explicit --out, so nothing depends on any "
                         + "path that only exists on your local computer:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar diann-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar diann-mag-report \\\n"
                         + "    --params /data/transfer/last_used_dia_marker_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2916,7 +2980,7 @@ public final class MetaPilotCliApp {
                         + "    --pr-matrix /data/transfer/combined.pr_matrix.tsv\n"
                         + "\n"
                         + "Deep Together / Deep Per File - also pass the compact map from diann-mag-peptide-map:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar diann-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar diann-mag-report \\\n"
                         + "    --params /data/transfer/last_used_dia_marker_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2932,7 +2996,7 @@ public final class MetaPilotCliApp {
                         + "HPC path.)\n"
                         + "\n"
                         + "Also emit MetaAtlas long-format taxon_abundance.parquet / function_abundance.parquet:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar diann-mag-report \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar diann-mag-report \\\n"
                         + "    --params /data/transfer/last_used_dia_marker_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2957,7 +3021,7 @@ public final class MetaPilotCliApp {
                         + "'marker' folder.",
                 options,
                 "\nExample (same params file the local Deep run used):\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar diann-mag-peptide-map \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar diann-mag-peptide-map \\\n"
                         + "    --params /path/last_used_dia_marker_parameters.json \\\n"
                         + "    --out /path/peptide_protein_map.tsv\n",
                 true
@@ -2969,16 +3033,22 @@ public final class MetaPilotCliApp {
         hf.setWidth(110);
         hf.printHelp(
                 "java -jar metapilot-cli-<version>-shaded.jar dia-marker [options]",
-                "\nRun DIA Marker in headless mode from a GUI-exported parameter file. Supported marker modes: Core/Focus, Comprehensive, Deep Together, and Deep Per File. For DIA Seed, use the dia-seed command.",
+                "\nRun DIA Marker in headless mode from a GUI-exported parameter file. Supported marker modes: Core/Focus, Comprehensive, Deep Together, and Deep Per File. For DIA Seed, use the dia-seed command. --input and --out together replace the raw-file list and output directory from the parameter file for this run only.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar dia-marker \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar dia-marker \\\n"
                         + "    --params /path/last_used_dia_marker_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json\n"
                         + "\n"
+                        + "Keep that parameter file unchanged and choose the cohort here:\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar dia-marker \\\n"
+                        + "    --params /path/last_used_dia_marker_parameters.json \\\n"
+                        + "    --input /data/cohorts/study1 \\\n"
+                        + "    --out /data/results/study1\n"
+                        + "\n"
                         + "Also emit MetaAtlas long-format taxon_abundance.parquet / function_abundance.parquet:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar dia-marker \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar dia-marker \\\n"
                         + "    --params /path/last_used_dia_marker_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json \\\n"
@@ -2999,13 +3069,13 @@ public final class MetaPilotCliApp {
                         + "optionally one host library (Standalone, .parquet).",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar dia-seed \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar dia-seed \\\n"
                         + "    --params /path/dia_seed_analysis_parameters.json \\\n"
                         + "    --resources ~/tools/metapilot/config/meta_resources.params \\\n"
                         + "    --magdb ~/tools/metapilot/config/MAGDB_1_0.json\n"
                         + "\n"
                         + "Choose the libraries on the command line:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar dia-seed \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar dia-seed \\\n"
                         + "    --params /path/dia_seed_analysis_parameters.json \\\n"
                         + "    --seed-lib MySeedLib --host-lib /path/human.parquet\n",
                 true
@@ -3172,15 +3242,15 @@ public final class MetaPilotCliApp {
                         + "skipped, partial files continue. Without --resume every file is downloaded again.",
                 options,
                 "\nExample:\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-download \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-download \\\n"
                         + "    --catalogue human-gut --version v3.0 --out /data/magdb --resume\n"
                         + "\n"
                         + "  # Default output (next to jar): <jar-folder>/magdb/<catalogue>/<version>/...\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-download \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-download \\\n"
                         + "    --catalogue human-gut --version v2.0.2 --resume\n"
                         + "\n"
                         + "  # Add the UHGP-100 protein catalogue to an existing database\n"
-                        + "  java -jar metapilot-cli-1.2.0-shaded.jar mag-download \\\n"
+                        + "  java -jar metapilot-cli-1.2.1-shaded.jar mag-download \\\n"
                         + "    --catalogue human-gut --version v2.0.2 --out /data/magdb --protein-catalogue-only\n",
                 true
         );

@@ -224,6 +224,8 @@ public class DiaParameterIO extends BaseParameterIO {
             diaSettings.put("seed_mode", seedMode);
             diaSettings.put("use_peptide_based_round", params.isUsePeptideBasedRound());
             diaSettings.put("peptide_detectability_threshold", params.getPeptideDetectabilityThreshold());
+            diaSettings.put("diann_normalize", params.isDiannNormalize());
+            diaSettings.put("diann_mbr", params.isDiannMbr());
 
             json.put("dia_settings", diaSettings);
 
@@ -392,6 +394,8 @@ public class DiaParameterIO extends BaseParameterIO {
             String seedMode = "DIRECT";
             boolean usePeptideBasedRound = false;
             double peptideDetectabilityThreshold = 0.5;
+            boolean diannNormalize = true;
+            boolean diannMbr = true;
 
             if (json.has("dia_settings")) {
                 JSONObject diaSettings = json.getJSONObject("dia_settings");
@@ -419,6 +423,8 @@ public class DiaParameterIO extends BaseParameterIO {
                 usePeptideBasedRound = diaSettings.optBoolean("use_peptide_based_round", usePeptideBasedRound);
                 peptideDetectabilityThreshold = diaSettings.optDouble("peptide_detectability_threshold",
                         peptideDetectabilityThreshold);
+                diannNormalize = diaSettings.optBoolean("diann_normalize", true);
+                diannMbr = diaSettings.optBoolean("diann_mbr", true);
             }
 
             // Create MetaParameterDia (no self model / external models for now)
@@ -444,6 +450,8 @@ public class DiaParameterIO extends BaseParameterIO {
             params.setSeedMode(seedMode);
             params.setUsePeptideBasedRound(usePeptideBasedRound);
             params.setPeptideDetectabilityThreshold(peptideDetectabilityThreshold);
+            params.setDiannNormalize(diannNormalize);
+            params.setDiannMbr(diannMbr);
 
             LOGGER.info("Successfully loaded parameters from {}", paramFile.getAbsolutePath());
             return params;

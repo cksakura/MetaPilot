@@ -71,6 +71,8 @@ public class MetaPilotDdaMagFragPipePanel extends AbstractWorkflowPanel<DDAMagFr
     private ComboBox<String> msDataTypeComboBox;
     private ComboBox<String> genomeSelectorComboBox;
     private GenomeStopControls genomeStopControls;
+    private CheckBox intensityNormalizationCheckBox;
+    private CheckBox matchBetweenRunsCheckBox;
 
     // Data
     private ObservableList<String> enzymes = FXCollections.observableArrayList();
@@ -448,29 +450,45 @@ public class MetaPilotDdaMagFragPipePanel extends AbstractWorkflowPanel<DDAMagFr
 
         Label genomeSelectorLabel = new Label("Marker set");
         genomeSelectorLabel.setStyle("-fx-font-weight: bold;");
+        genomeSelectorLabel.setMinWidth(Region.USE_PREF_SIZE);
         genomeSelectorComboBox = new ComboBox<>(FXCollections.observableArrayList(MagDbItem.MARKER2, MagDbItem.MARKER4));
         genomeSelectorComboBox.setValue(MagDbItem.MARKER2);
-        genomeSelectorComboBox.setMinWidth(140);
-        genomeSelectorComboBox.setPrefWidth(160);
-        genomeSelectorComboBox.setMaxWidth(Double.MAX_VALUE);
+        genomeSelectorComboBox.setMinWidth(110);
+        genomeSelectorComboBox.setPrefWidth(110);
+        genomeSelectorComboBox.setMaxWidth(110);
         genomeSelectorComboBox.setPromptText("Genome selection workflow");
         genomeSelectorComboBox.setOnAction(e -> updateParameterView());
-        VBox genomeSelectorBox = new VBox(5);
-        genomeSelectorBox.getChildren().addAll(genomeSelectorLabel, genomeSelectorComboBox);
+        HBox genomeSelectorBox = new HBox(8, genomeSelectorLabel, genomeSelectorComboBox);
+        genomeSelectorBox.setAlignment(Pos.CENTER_LEFT);
+        genomeSelectorBox.setMinWidth(Region.USE_PREF_SIZE);
+        genomeSelectorBox.setMaxWidth(Region.USE_PREF_SIZE);
 
-        genomeStopControls = new GenomeStopControls(this::updateParameterView);
+        genomeStopControls = new GenomeStopControls(genomeSelectorBox, this::updateParameterView);
 
         paramGrid.add(msDataTypeBox, 0, 0);
         paramGrid.add(threadsBox, 1, 0);
         TitledPane searchSection = ParameterSection.create("Search", paramGrid);
 
-        VBox genomeSettings = new VBox(8, genomeSelectorBox, genomeStopControls);
-        TitledPane genomeSection = ParameterSection.create("Genome selection", genomeSettings);
+        TitledPane genomeSection = ParameterSection.create("Genome selection", genomeStopControls);
 
         Label workflowHint = new Label("Optional .workflow files");
         VBox workflowSettings = new VBox(6, workflowHint, customBasicRow, customCombinedRow);
         TitledPane workflowSection = ParameterSection.create("Workflow overrides", workflowSettings);
-        return new VBox(10, searchSection, genomeSection, workflowSection);
+
+        intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+        intensityNormalizationCheckBox.setSelected(true);
+        intensityNormalizationCheckBox.setTooltip(new Tooltip(
+                "Equalises each file's total intensity in IonQuant. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design."));
+        intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+        matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+        matchBetweenRunsCheckBox.setSelected(true);
+        matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+                "Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run."));
+        matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+        HBox quantOptions = new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox);
+        quantOptions.setAlignment(Pos.CENTER_LEFT);
+        TitledPane quantSection = ParameterSection.create("Quantification", quantOptions);
+        return new VBox(10, searchSection, quantSection, genomeSection, workflowSection);
     }
     
     // Combined modifications panel with fixed mods (narrow) and variable mods (wider) side by side
@@ -887,6 +905,9 @@ public class MetaPilotDdaMagFragPipePanel extends AbstractWorkflowPanel<DDAMagFr
 
             // Set quantitative mode based on workflow (default to label-free)
             analysisParams.setQuantitativeMode("Label-Free");
+            analysisParams.setIonquantNormalization(
+                    intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+            analysisParams.setIonquantMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
             
             analysisParams.setFixedModifications(modificationsPanel.getFixedModifications());
             analysisParams.setVariableModifications(modificationsPanel.getVariableModifications());
@@ -1161,6 +1182,12 @@ public class MetaPilotDdaMagFragPipePanel extends AbstractWorkflowPanel<DDAMagFr
         if (customCombinedWorkflowField != null) {
             customCombinedWorkflowField.setText(
                     params.getCustomCombinedWorkflowPath() != null ? params.getCustomCombinedWorkflowPath() : "");
+        }
+        if (intensityNormalizationCheckBox != null) {
+            intensityNormalizationCheckBox.setSelected(params.isIonquantNormalization());
+        }
+        if (matchBetweenRunsCheckBox != null) {
+            matchBetweenRunsCheckBox.setSelected(params.isIonquantMbr());
         }
         
         if (msDataTypeComboBox != null) {

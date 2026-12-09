@@ -86,6 +86,8 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
     private boolean suppressMarker4CheckOnLoad = false;
     private CheckBox generateSampleSpecificDBCheckBox;
     private CheckBox spectraClusteringCheckBox;
+    private CheckBox intensityNormalizationCheckBox;
+    private CheckBox matchBetweenRunsCheckBox;
 
     // Reusable pFind modifications panel
     private PFindModificationPanel pfindModificationsPanel;
@@ -351,6 +353,19 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
         HBox radioBox = new HBox(15);
         radioBox.setAlignment(Pos.CENTER_LEFT);
         radioBox.getChildren().addAll(labelFreeRadio, isobaricRadio);
+
+        intensityNormalizationCheckBox = new CheckBox("Intensity normalisation");
+        intensityNormalizationCheckBox.setSelected(true);
+        intensityNormalizationCheckBox.setTooltip(new Tooltip(
+                "Equalises each file's total intensity in the label-free FlashLFQ step. Turn this off when that total is the measurement, such as biomass, total protein, or a growth design. The isobaric reference-channel median does not follow this switch."));
+        intensityNormalizationCheckBox.setOnAction(e -> updateParameterView());
+        matchBetweenRunsCheckBox = new CheckBox("Match between runs");
+        matchBetweenRunsCheckBox.setSelected(true);
+        matchBetweenRunsCheckBox.setTooltip(new Tooltip(
+                "Fills a peptide intensity in a run where it was not identified, using the other runs. Off keeps only intensities detected in that run. Used by the label-free FlashLFQ step; the isobaric reference-channel median does not follow this switch."));
+        matchBetweenRunsCheckBox.setOnAction(e -> updateParameterView());
+        HBox quantOptions = new HBox(18, intensityNormalizationCheckBox, matchBetweenRunsCheckBox);
+        quantOptions.setAlignment(Pos.CENTER_LEFT);
         
         // StackPane for overlapping panels
         StackPane labelingStackPane = new StackPane();
@@ -367,6 +382,7 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
         labelFreeRadio.setOnAction(e -> {
             isobaricPanel.setVisible(false);
             isobaricPanel.setManaged(false);
+            setLabelFreeQuantOptionsEnabled(true);
             updateParameterView();
             updateMetadataTable();
         });
@@ -374,14 +390,24 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
         isobaricRadio.setOnAction(e -> {
             isobaricPanel.setVisible(true);
             isobaricPanel.setManaged(true);
+            setLabelFreeQuantOptionsEnabled(false);
             updateParameterView();
             updateMetadataTable();
         });
         
-        section.getChildren().addAll(radioBox, labelingStackPane);
+        section.getChildren().addAll(radioBox, quantOptions, labelingStackPane);
         return ParameterSection.create("Quantitative Mode", section);
     }
     
+    private void setLabelFreeQuantOptionsEnabled(boolean enabled) {
+        if (intensityNormalizationCheckBox != null) {
+            intensityNormalizationCheckBox.setDisable(!enabled);
+        }
+        if (matchBetweenRunsCheckBox != null) {
+            matchBetweenRunsCheckBox.setDisable(!enabled);
+        }
+    }
+
     private Label createSectionTitle(String title) {
         Label label = new Label(title);
         label.setFont(Font.font("System", FontWeight.BOLD, 14));
@@ -502,16 +528,17 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
 
 		paramGrid.add(searchModeBox, 0, 0);
 		paramGrid.add(ms2Box, 1, 0);
-		paramGrid.add(threadsBox, 1, 1);
+		paramGrid.add(threadsBox, 0, 1);
 		GridPane.setValignment(threadsBox, javafx.geometry.VPos.TOP);
 
 		Label genomeSelectorLabel = new Label("Marker set");
 		genomeSelectorLabel.setStyle("-fx-font-weight: bold;");
+		genomeSelectorLabel.setMinWidth(Region.USE_PREF_SIZE);
 		genomeSelectorComboBox = new ComboBox<>(
 				FXCollections.observableArrayList(MagDbItem.MARKER2, MagDbItem.MARKER4));
-		genomeSelectorComboBox.setMinWidth(140);
-		genomeSelectorComboBox.setPrefWidth(160);
-		genomeSelectorComboBox.setMaxWidth(Double.MAX_VALUE);
+		genomeSelectorComboBox.setMinWidth(110);
+		genomeSelectorComboBox.setPrefWidth(110);
+		genomeSelectorComboBox.setMaxWidth(110);
 		genomeSelectorComboBox.setValue(MagDbItem.MARKER2);
 		genomeSelectorComboBox.setPromptText("Genome selection workflow");
 		genomeSelectorComboBox.setOnAction(e -> {
@@ -563,24 +590,24 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
 			genomeSelectorProgressBar.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
 			generateMarker4FilesIfNeeded(this::onMarker4GenerationComplete);
 		});
-		VBox genomeSelectorBox = new VBox(5);
-		genomeSelectorBox.getChildren().addAll(genomeSelectorLabel, genomeSelectorComboBox);
-
-		genomeStopControls = new GenomeStopControls(this::updateParameterView);
+		HBox genomeSelectorRow = new HBox(8, genomeSelectorLabel, genomeSelectorComboBox);
+		genomeSelectorRow.setAlignment(Pos.CENTER_LEFT);
+		genomeSelectorRow.setMinWidth(Region.USE_PREF_SIZE);
+		genomeSelectorRow.setMaxWidth(Region.USE_PREF_SIZE);
 
 		genomeSelectorProgressBar = new ProgressBar(0);
 		genomeSelectorProgressBar.setVisible(false);
 		genomeSelectorProgressBar.managedProperty().bind(genomeSelectorProgressBar.visibleProperty());
 		genomeSelectorProgressBar.setPrefWidth(200);
-		genomeSelectorProgressBar.setMaxWidth(Double.MAX_VALUE);
+		genomeSelectorProgressBar.setMaxWidth(200);
 		genomeSelectorStatusLabel = new Label();
 		genomeSelectorStatusLabel.setMinHeight(Label.USE_PREF_SIZE);
 		genomeSelectorStatusLabel.setStyle("-fx-text-fill: gray;");
 		genomeSelectorStatusLabel.visibleProperty().bind(genomeSelectorStatusLabel.textProperty().isNotEmpty());
 		genomeSelectorStatusLabel.managedProperty().bind(genomeSelectorStatusLabel.visibleProperty());
-		genomeSelectorBox.getChildren().addAll(genomeSelectorStatusLabel, genomeSelectorProgressBar);
+		VBox genomeSelectorBox = new VBox(4, genomeSelectorRow, genomeSelectorStatusLabel, genomeSelectorProgressBar);
 
-		paramGrid.add(genomeSelectorBox, 0, 1);
+		genomeStopControls = new GenomeStopControls(genomeSelectorBox, this::updateParameterView);
 		TitledPane searchSection = ParameterSection.create("Search", paramGrid);
 		TitledPane genomeSection = ParameterSection.create("Genome selection", genomeStopControls);
 		return new VBox(10, searchSection, genomeSection);
@@ -1159,6 +1186,9 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
 			analysisParams.setDigestMode(digestMode);
 			analysisParams.setReduceDb(reduceDb);
 			analysisParams.setSpectraCluster(spectraCluster);
+			analysisParams.setFlashLfqNormalize(
+					intensityNormalizationCheckBox == null || intensityNormalizationCheckBox.isSelected());
+			analysisParams.setFlashLfqMbr(matchBetweenRunsCheckBox == null || matchBetweenRunsCheckBox.isSelected());
 			String genomeSelectorMode = genomeSelectorComboBox != null && genomeSelectorComboBox.getValue() != null
 					? genomeSelectorComboBox.getValue()
 					: MagDbItem.MARKER2;
@@ -1574,6 +1604,12 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
         if (spectraClusteringCheckBox != null) {
             spectraClusteringCheckBox.setSelected(params.isSpectraCluster());
         }
+        if (intensityNormalizationCheckBox != null) {
+            intensityNormalizationCheckBox.setSelected(params.isFlashLfqNormalize());
+        }
+        if (matchBetweenRunsCheckBox != null) {
+            matchBetweenRunsCheckBox.setSelected(params.isFlashLfqMbr());
+        }
         if (params.getGenomeSelectorMode() != null && genomeSelectorComboBox != null) {
             suppressMarker4CheckOnLoad = true;
             try {
@@ -1642,6 +1678,7 @@ public class MetaPilotDdaMagPfindPanel extends AbstractWorkflowPanel<DDAMagPfind
                     }
                 }
             }
+            setLabelFreeQuantOptionsEnabled(mode == null || !mode.contains("Isobaric"));
         }
         
         // Apply isobaric type if available

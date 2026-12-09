@@ -101,6 +101,7 @@ class FlashLfqTaskTest {
 		List<String> cmd = FlashLfqTask.buildFlashLfqCommand(dll.toFile(), true, "C:\\psms.tsv", "C:\\raw", "C:\\out",
 				false, true, 4, "dotnet");
 
+		assertTrue(cmd.contains("--nor"));
 		assertEquals("dotnet", cmd.get(0));
 		assertTrue(cmd.get(1).endsWith("CMD.dll"));
 		assertEquals("C:\\psms.tsv", cmd.get(3));

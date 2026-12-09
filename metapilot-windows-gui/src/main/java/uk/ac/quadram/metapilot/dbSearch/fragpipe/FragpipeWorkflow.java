@@ -91,6 +91,21 @@ public class FragpipeWorkflow {
 		return valueMap.get("msfragger.search_enzyme_cut_1").value;
 	}
 	
+	/**
+	 * {@code write_uncalibrated_mzml}. For a {@code .raw} or {@code .d} input,
+	 * MSFragger also writes {@code <run>_uncalibrated.mzML} beside it. The
+	 * identification rate is counted from that file.
+	 */
+	public void setWriteUncalibratedMzml(boolean write) {
+		String key = "msfragger.write_uncalibrated_mzml";
+		String value = Boolean.toString(write);
+		if (valueMap.containsKey(key)) {
+			valueMap.get(key).setValue(value);
+		} else {
+			valueMap.put(key, new FragpipeWorkflowItem(valueMap.size() + 1, key, value));
+		}
+	}
+
 	public void setDatabase(String database) {
 		String formattedDatabase = FragpipeWorkflowPaths.formatDatabasePath(database);
 		if (valueMap.containsKey("database.db-path")) {

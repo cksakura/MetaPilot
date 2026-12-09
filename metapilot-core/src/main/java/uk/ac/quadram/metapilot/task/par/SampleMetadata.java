@@ -130,6 +130,19 @@ public final class SampleMetadata {
 	 * row is used when its sample name is the experiment name.
 	 */
 	public static void apply(MetaData metadata, List<String[]> rows) {
+		apply(metadata, rows, true);
+	}
+
+	/**
+	 * Same as {@link #apply(MetaData, List)} but always matches a row by sample
+	 * name. Used when a command replaces the raw-file list, so an equal file
+	 * count does not assign the template's rows by position.
+	 */
+	public static void applyBySampleName(MetaData metadata, List<String[]> rows) {
+		apply(metadata, rows, false);
+	}
+
+	private static void apply(MetaData metadata, List<String[]> rows, boolean allowIndexAlignment) {
 		if (metadata == null || rows == null || rows.isEmpty()) {
 			return;
 		}
@@ -157,7 +170,7 @@ public final class SampleMetadata {
 				byName.putIfAbsent(row[0], row);
 			}
 		}
-		boolean byIndex = rows.size() == slots;
+		boolean byIndex = allowIndexAlignment && rows.size() == slots;
 		for (int i = 0; i < slots; i++) {
 			String[] row = null;
 			if (byIndex) {

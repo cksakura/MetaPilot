@@ -8,6 +8,7 @@ import java.util.List;
 
 import javafx.scene.control.ProgressBar;
 
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.core.dia.DiaHostLibrarySupport;
 import uk.ac.quadram.metapilot.core.dia.MagPredictedPeptideProteinMapper;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
@@ -197,7 +198,7 @@ public class DiaSeedDirectTask extends MetaDiaTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 
 		File combinedFile = new File(metaPar.getDbSearchResultFile(), "combined");
 		if (!combinedFile.exists()) {
@@ -207,6 +208,7 @@ public class DiaSeedDirectTask extends MetaDiaTask {
 		this.quan_pep_file = new File(combinedFile, "combined.pr_matrix.tsv");
 		this.quan_pro_file = new File(combinedFile, "combined.pg_matrix.tsv");
 		File combineParquetFile = new File(combinedFile, "combined.parquet");
+		DiannReportedQuant.prepare(combinedFile, metaPar, quan_pep_file, combineParquetFile, quan_pro_file);
 
 		if (!quan_pep_file.exists() || !combineParquetFile.exists()) {
 
@@ -313,6 +315,7 @@ public class DiaSeedDirectTask extends MetaDiaTask {
 			logCombinedSearchFailed(combineParquetFile, "library search");
 			return false;
 		}
+		DiannReportedQuant.record(combinedFile, metaPar);
 		return true;
 	}
 }

@@ -151,7 +151,7 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 	/**
 	 * Discover all available MGnify repositories
 	 */
-	private void getRepositories() {
+	private void getRepositories() throws IOException {
 		try {
 			ProgressCallback cb = new ProgressCallback() {
 				@Override
@@ -190,6 +190,7 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 		} catch (IOException ex) {
 			LOGGER.error("FTP connection error", ex);
 			updateMessage("Connection error: " + ex.getMessage());
+			throw ex;
 		}
 	}
 	
@@ -198,7 +199,7 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 	 * 
 	 * @param localItems Local repository items to compare
 	 */
-	private void compareRepositories(MagDbItem[] localItems) {
+	private void compareRepositories(MagDbItem[] localItems) throws IOException {
 		try {
 			ProgressCallback cb = new ProgressCallback() {
 				@Override
@@ -237,6 +238,7 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 		} catch (IOException ex) {
 			LOGGER.error("FTP connection error during comparison", ex);
 			updateMessage("Connection error: " + ex.getMessage());
+			throw ex;
 		}
 	}
 	
@@ -334,7 +336,7 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 				return true;
 			}
 
-			MGYGMagDownloader.downloadCatalogue(catalogueId, version, baseDir, resume, threads, waitHours,
+			int genomes = MGYGMagDownloader.downloadCatalogue(catalogueId, version, baseDir, resume, threads, waitHours,
 					proteinCatalogue, deleteProteinArchive, cb);
 
 			if (isCancelled()) {
@@ -342,6 +344,9 @@ public class MGYGFtpTaskJavaFX extends Task<Boolean> {
 				return false;
 			}
 
+			if (item.getLatestVersion() != null && genomes > 0) {
+				item.getLatestVersion().setSpeciesCount(genomes);
+			}
 			item.setAvailable();
 			updateMessage("Download completed successfully!");
 			updateProgress(100, 100);

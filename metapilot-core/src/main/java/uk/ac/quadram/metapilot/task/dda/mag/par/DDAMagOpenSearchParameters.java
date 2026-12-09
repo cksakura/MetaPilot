@@ -453,6 +453,20 @@ public class DDAMagOpenSearchParameters extends MetaBaseParameter {
 	 */
 	private boolean crystalcEnabled = true;
 	/**
+	 * FlashLFQ cross-run intensity normalisation ({@code --nor}). On by default,
+	 * so an existing parameter file without this key keeps the previous result.
+	 * It equalises each file's total intensity. Turn it off when that total is
+	 * the measurement: biomass, total protein, or a growth design such as RapidAIM.
+	 */
+	private boolean flashLfqNormalize = true;
+	/**
+	 * Match-between-runs for the main FlashLFQ table. On by default. FlashLFQ
+	 * 2.0.0.308 cannot turn this off, so off removes intensities whose detection
+	 * type is MBR after the run. The substitution side quantification stays off
+	 * either way.
+	 */
+	private boolean flashLfqMbr = true;
+	/**
 	 * Heap for the Crystal-C JVM. It holds a whole run's MS1 scans while it
 	 * re-picks monoisotopic peaks, so this is the memory-hungry part; FragPipe
 	 * hands it the machine's whole budget and there is a standing upstream issue
@@ -1531,6 +1545,22 @@ public class DDAMagOpenSearchParameters extends MetaBaseParameter {
 
 	public void setCrystalcEnabled(boolean crystalcEnabled) {
 		this.crystalcEnabled = crystalcEnabled;
+	}
+
+	public boolean isFlashLfqNormalize() {
+		return flashLfqNormalize;
+	}
+
+	public void setFlashLfqNormalize(boolean flashLfqNormalize) {
+		this.flashLfqNormalize = flashLfqNormalize;
+	}
+
+	public boolean isFlashLfqMbr() {
+		return flashLfqMbr;
+	}
+
+	public void setFlashLfqMbr(boolean flashLfqMbr) {
+		this.flashLfqMbr = flashLfqMbr;
 	}
 
 	public String getCrystalcMaxHeap() {

@@ -1,7 +1,10 @@
 package uk.ac.quadram.metapilot.task.dda.mag.gui;
 
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.Separator;
@@ -12,8 +15,8 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.util.StringConverter;
 import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
@@ -39,26 +42,20 @@ public final class GenomeStopControls extends GridPane {
 	private final Label warningLabel;
 	private final TitledPane advanced;
 
-	public GenomeStopControls(Runnable onChange) {
+	public GenomeStopControls(Node markerSet, Runnable onChange) {
 		this.onChange = onChange;
-		setHgap(15);
-		setVgap(6);
-		setPadding(new Insets(4, 0, 0, 0));
-
-		ColumnConstraints left = new ColumnConstraints();
-		left.setPercentWidth(50);
-		ColumnConstraints right = new ColumnConstraints();
-		right.setPercentWidth(50);
-		getColumnConstraints().addAll(left, right);
-
-		Label title = new Label("When to stop adding genomes");
-		title.setStyle("-fx-font-weight: bold;");
+		setMaxWidth(Double.MAX_VALUE);
+		ColumnConstraints fill = new ColumnConstraints();
+		fill.setPercentWidth(100);
+		fill.setHgrow(Priority.ALWAYS);
+		getColumnConstraints().add(fill);
 
 		ToggleGroup stopGroup = new ToggleGroup();
 		automaticRadio = new RadioButton("Automatic");
 		automaticRadio.setToggleGroup(stopGroup);
 		automaticRadio.setSelected(true);
-		automaticRadio.setWrapText(true);
+		automaticRadio.setMinWidth(Region.USE_PREF_SIZE);
+		automaticRadio.setWrapText(false);
 		automaticRadio.setTooltip(new Tooltip(
 				"Detects the tail of the curve, where adding genomes stops paying off. Focus favours depth on the main genomes; Comprehensive adds more low-abundance genomes."));
 
@@ -70,17 +67,22 @@ public final class GenomeStopControls extends GridPane {
 		focusRadio.setSelected(true);
 		focusRadio.setTooltip(automaticRadio.getTooltip());
 		comprehensiveRadio.setTooltip(automaticRadio.getTooltip());
-		FlowPane modeBox = new FlowPane(8, 4, new Label("Mode"), focusRadio, comprehensiveRadio);
+		HBox modeBox = new HBox(8, new Label("Mode"), focusRadio, comprehensiveRadio);
+		modeBox.setAlignment(Pos.CENTER_LEFT);
+		modeBox.setMinWidth(Region.USE_PREF_SIZE);
 
 		coverageRadio = new RadioButton("Stop at target PSM coverage");
 		coverageRadio.setToggleGroup(stopGroup);
-		coverageRadio.setWrapText(true);
+		coverageRadio.setMinWidth(Region.USE_PREF_SIZE);
+		coverageRadio.setWrapText(false);
 		coverageRadio.setTooltip(new Tooltip(
 				"Selects genomes until this share of the marker PSMs is explained. Higher values add more genomes, and larger databases can lose low-abundance proteins from the other genomes."));
 
 		targetCoverageSpinner = new Spinner<>(new SpinnerValueFactory.DoubleSpinnerValueFactory(0.50, 1.00, 0.95, 0.01));
 		targetCoverageSpinner.setEditable(true);
-		targetCoverageSpinner.setPrefWidth(90);
+		targetCoverageSpinner.setPrefWidth(72);
+		targetCoverageSpinner.setMinWidth(72);
+		targetCoverageSpinner.setMaxWidth(72);
 		targetCoverageSpinner.setTooltip(coverageRadio.getTooltip());
 		HBox targetBox = new HBox(8, new Label("Target coverage"), targetCoverageSpinner);
 		targetBox.setAlignment(Pos.CENTER_LEFT);
@@ -114,22 +116,22 @@ public final class GenomeStopControls extends GridPane {
 
 		warningLabel = new Label();
 		warningLabel.setWrapText(true);
-		warningLabel.setMaxWidth(280);
+		warningLabel.maxWidthProperty().bind(Bindings.createDoubleBinding(
+				() -> Math.max(160, getWidth() / 3.0 - 24), widthProperty()));
 		warningLabel.setStyle("-fx-text-fill: #8a5a00;");
 		warningLabel.visibleProperty().bind(warningLabel.textProperty().isNotEmpty());
 		warningLabel.managedProperty().bind(warningLabel.visibleProperty());
 
-		modeBox.setPadding(new Insets(0, 0, 0, 18));
-		VBox coverageDetails = new VBox(6, targetBox, advanced, warningLabel);
-		coverageDetails.setPadding(new Insets(0, 0, 0, 18));
-		add(new Separator(), 0, 0, 2, 1);
-		add(title, 0, 1, 2, 1);
-		add(automaticRadio, 0, 2);
-		add(coverageRadio, 1, 2);
-		add(modeBox, 0, 3);
-		add(coverageDetails, 1, 3);
-		GridPane.setValignment(modeBox, javafx.geometry.VPos.TOP);
-		GridPane.setValignment(coverageDetails, javafx.geometry.VPos.TOP);
+		modeBox.setPadding(new Insets(0, 0, 0, 8));
+		VBox automaticGroup = new VBox(4, automaticRadio, modeBox);
+		automaticGroup.setAlignment(Pos.CENTER_LEFT);
+		VBox coverageGroup = new VBox(4, coverageRadio, targetBox, advanced, warningLabel);
+		coverageGroup.setAlignment(Pos.CENTER_LEFT);
+		HBox row = new HBox(8, optionCell(markerSet), divider(), optionCell(automaticGroup), divider(),
+				optionCell(coverageGroup));
+		row.setAlignment(Pos.CENTER_LEFT);
+		row.setMaxWidth(Double.MAX_VALUE);
+		add(row, 0, 0);
 
 		automaticRadio.setOnAction(e -> changed());
 		coverageRadio.setOnAction(e -> changed());
@@ -142,6 +144,25 @@ public final class GenomeStopControls extends GridPane {
 		stepGuardSpinner.valueProperty().addListener((obs, oldValue, value) -> changed());
 		maxGenomesSpinner.valueProperty().addListener((obs, oldValue, value) -> changed());
 		syncEnabled();
+	}
+
+	private static HBox optionCell(Node content) {
+		HBox cell = new HBox(content);
+		cell.setAlignment(Pos.CENTER_LEFT);
+		cell.setMinWidth(Region.USE_PREF_SIZE);
+		cell.setPrefWidth(220);
+		cell.setMaxWidth(Double.MAX_VALUE);
+		HBox.setHgrow(cell, Priority.ALWAYS);
+		return cell;
+	}
+
+	private static Separator divider() {
+		Separator divider = new Separator(Orientation.VERTICAL);
+		divider.setPrefHeight(32);
+		divider.setMinHeight(32);
+		divider.setMaxHeight(32);
+		HBox.setHgrow(divider, Priority.NEVER);
+		return divider;
 	}
 
 	public String strategy() {

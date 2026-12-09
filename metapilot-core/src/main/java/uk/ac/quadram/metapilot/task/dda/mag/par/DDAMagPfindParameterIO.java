@@ -180,6 +180,8 @@ public class DDAMagPfindParameterIO extends BaseParameterIO {
 			additionalParams.put("genome_selection_max_genomes", params.getGenomeSelectionMaxGenomes());
 			additionalParams.put("generate_sample_specific_db", params.isReduceDb());
 			additionalParams.put("spectra_clustering", params.isSpectraCluster());
+			additionalParams.put("flashlfq_normalize", params.isFlashLfqNormalize());
+			additionalParams.put("flashlfq_mbr", params.isFlashLfqMbr());
 			params.getPangenomeVariantSettings().save(additionalParams);
 			additionalParams.put("undecidable_tolerance_da", params.getUndecidableToleranceDa());
 			json.put("additional_parameters", additionalParams);
@@ -364,6 +366,9 @@ public class DDAMagPfindParameterIO extends BaseParameterIO {
 				}
 				params.setReduceDb(additionalParams.optBoolean("generate_sample_specific_db", true));
 				params.setSpectraCluster(additionalParams.optBoolean("spectra_clustering", true));
+				params.setFlashLfqNormalize(
+						additionalParams.optBoolean("flashlfq_normalize", params.isFlashLfqNormalize()));
+				params.setFlashLfqMbr(additionalParams.optBoolean("flashlfq_mbr", params.isFlashLfqMbr()));
 				params.getPangenomeVariantSettings().load(additionalParams);
 				params.setUndecidableToleranceDa(
 						additionalParams.optDouble("undecidable_tolerance_da", params.getUndecidableToleranceDa()));

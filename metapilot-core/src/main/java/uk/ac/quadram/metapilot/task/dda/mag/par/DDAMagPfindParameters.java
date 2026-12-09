@@ -374,4 +374,36 @@ public class DDAMagPfindParameters extends MetaBaseParameter {
 		super.setQuantitativeMode(IsobaricLabelSettings.normalizeQuantitativeMode(quantitativeMode));
 	}
 
+	/**
+	 * FlashLFQ cross-run intensity normalisation ({@code --nor}). On by default,
+	 * so an existing parameter file without this key keeps the previous result.
+	 * It equalises each file's total intensity. Turn it off when that total is
+	 * the measurement: biomass, total protein, or a growth design such as RapidAIM.
+	 * The isobaric reference-channel median is a separate step and does not follow this switch.
+	 */
+	private boolean flashLfqNormalize = true;
+	/**
+	 * Match-between-runs for the label-free FlashLFQ table. On by default.
+	 * FlashLFQ 2.0.0.308 cannot turn this off, so off removes intensities whose
+	 * detection type is MBR after the run. The isobaric reference-channel median
+	 * does not follow either switch.
+	 */
+	private boolean flashLfqMbr = true;
+
+	public boolean isFlashLfqNormalize() {
+		return flashLfqNormalize;
+	}
+
+	public void setFlashLfqNormalize(boolean flashLfqNormalize) {
+		this.flashLfqNormalize = flashLfqNormalize;
+	}
+
+	public boolean isFlashLfqMbr() {
+		return flashLfqMbr;
+	}
+
+	public void setFlashLfqMbr(boolean flashLfqMbr) {
+		this.flashLfqMbr = flashLfqMbr;
+	}
+
 }

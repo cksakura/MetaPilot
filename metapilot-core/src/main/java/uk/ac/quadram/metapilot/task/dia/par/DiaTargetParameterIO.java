@@ -194,6 +194,8 @@ public class DiaTargetParameterIO extends BaseParameterIO {
 			json.put("acetyProN", params.isAcetyProN());
 			json.put("phosphoSTY", params.isPhosphoSTY());
 			json.put("kGG", params.isKGG());
+			json.put("diann_normalize", params.isDiannNormalize());
+			json.put("diann_mbr", params.isDiannMbr());
 
 			// Add selected taxa
 			if (params.getSelectedTaxa() != null) {
@@ -419,6 +421,8 @@ public class DiaTargetParameterIO extends BaseParameterIO {
 			params.setAcetyProN(acetyProN);
 			params.setPhosphoSTY(phosphoSTY);
 			params.setKGG(kGG);
+			params.setDiannNormalize(json.optBoolean("diann_normalize", true));
+			params.setDiannMbr(json.optBoolean("diann_mbr", true));
 
 			// Set selected taxa
 			if (json.has("selectedTaxa")) {

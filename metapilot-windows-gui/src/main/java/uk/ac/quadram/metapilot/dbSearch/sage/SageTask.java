@@ -39,6 +39,8 @@ public class SageTask {
 
 	private File sageFile;
 	private ArrayList<String> parList;
+	/** Cores for each Sage process. 0 leaves Sage on its own default (every logical processor). */
+	private int rayonThreads;
 	private StringBuilder headsb;
 	private StringBuilder tailsb;
 
@@ -66,6 +68,9 @@ public class SageTask {
 		File batFile = new File(configFile.getParentFile(), "sage.bat");
 		try (PrintWriter writer = new PrintWriter(batFile)) {
 			writer.println(headsb);
+			if (rayonThreads > 0) {
+				writer.println("set RAYON_NUM_THREADS=" + rayonThreads);
+			}
 			writer.println("\"" + sageFile.getAbsolutePath() + "\" \"" + configFile.getAbsolutePath() + "\"");
 			writer.println();
 			writer.print("exit");
@@ -973,8 +978,8 @@ public class SageTask {
 	 * Set total thread count for parallel execution
 	 */
 	public void setTotalThread(int threadCount) {
-		// Sage handles threading internally, but we can use this for task scheduling
-		LOGGER.info("Set thread count to: " + threadCount);
+		this.rayonThreads = Math.max(0, threadCount);
+		LOGGER.info("Set Sage RAYON_NUM_THREADS to: " + this.rayonThreads);
 	}
 
 	/**
@@ -1038,6 +1043,9 @@ public class SageTask {
 							commands.add(parString);
 						}
 						ProcessBuilder pb = new ProcessBuilder(commands);
+						if (rayonThreads > 0) {
+							pb.environment().put("RAYON_NUM_THREADS", String.valueOf(rayonThreads));
+						}
 						Process p = pb.start();
 						BufferedInputStream in = new BufferedInputStream(p.getInputStream());
 						BufferedReader inBr = new BufferedReader(new InputStreamReader(in));

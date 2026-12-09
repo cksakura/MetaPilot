@@ -1,5 +1,7 @@
 package uk.ac.quadram.metapilot.task.dia;
 
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
@@ -327,7 +329,7 @@ public class MetaDiaTargetTask extends MetaDiaTask {
 		logger.info("  DIA files count: {}", diaFiles != null ? diaFiles.length : 0);
 		logger.info("  Thread count: {}", threadCount);
 		logger.info("  Q-value threshold: 0.01");
-		logger.info("  MBR enabled: true");
+		logger.info("  MBR enabled: {}", DiannReportedQuant.matchBetweenRuns(metaPar));
 		logger.info("  Target library path: {}", targetLibraryPath);
 
 		diaLibSearchPar.setMbr(true);
@@ -338,7 +340,7 @@ public class MetaDiaTargetTask extends MetaDiaTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 
 		combinedFile = new File(metaPar.getDbSearchResultFile(), "combined");
 		if (!combinedFile.exists()) {
@@ -348,6 +350,7 @@ public class MetaDiaTargetTask extends MetaDiaTask {
 		this.quan_pro_file = new File(combinedFile, "combined.pg_matrix.tsv");
 
 		File combineParquetFile = new File(combinedFile, "combined.parquet");
+		DiannReportedQuant.prepare(combinedFile, metaPar, quan_pep_file, combineParquetFile, quan_pro_file);
 
 		if (!quan_pep_file.exists() || !combineParquetFile.exists()) {
 			logger.info(getTaskName() + ": target library search started");
@@ -379,6 +382,7 @@ public class MetaDiaTargetTask extends MetaDiaTask {
 			return false;
 		}
 
+		DiannReportedQuant.record(combinedFile, metaPar);
 		logger.info("Target library identification completed successfully");
 		logger.info("Peptide results file: {}", quan_pep_file.getAbsolutePath());
 		logger.info("Protein results file: {}", quan_pro_file.getAbsolutePath());

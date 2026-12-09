@@ -14,6 +14,7 @@ import javafx.scene.control.ProgressBar;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNTask;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters;
 import uk.ac.quadram.metapilot.resources.MetaResourceParameters.ToolType;
 import uk.ac.quadram.metapilot.task.dia.par.MetaParameterDiaRT;
@@ -167,9 +168,10 @@ public class MetaDiaCombineTask extends MetaDiaTask {
 		diannPar.setThreads(threadCount);
 		diannPar.setMatrices(true);
 		diannPar.setRelaxed_prot_inf(true);
-		diannPar.setReanalyse(true);
+		DiannReportedQuant.apply(diannPar, metaPar);
 		diannPar.setExportDecoy(true);
 
+		DiannReportedQuant.prepare(resultFolderFile, metaPar, quan_pep_file, combineParquet, quan_pro_file);
 		if (!combineParquet.exists() || !quan_pep_file.exists()) {
 			diaNNTask.addTask(diannPar, diaLibSearchPar, combineParquet.getAbsolutePath(), combineLibFile.getAbsolutePath());
 			diaNNTask.run(Math.max(4, diaFiles.length * 12));
@@ -182,6 +184,7 @@ public class MetaDiaCombineTask extends MetaDiaTask {
 
 		updateProgress(50, 100);
 		LOGGER.info(getTaskName() + ": library search finished");
+		DiannReportedQuant.record(resultFolderFile, metaPar);
 		return true;
 	}
 

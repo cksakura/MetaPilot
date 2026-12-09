@@ -14,6 +14,7 @@ import uk.ac.quadram.metapilot.core.workflow.ProgressCallback;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNParquetReader;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiaNNPrecursor;
 import uk.ac.quadram.metapilot.dbSearch.diann.DiannParameter;
+import uk.ac.quadram.metapilot.dbSearch.diann.DiannReportedQuant;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeCommonSupport;
 import uk.ac.quadram.metapilot.task.dia.DeepIterativeStopRule;
 import uk.ac.quadram.metapilot.task.dia.DiaLibSearchPar;
@@ -360,6 +361,7 @@ public final class DiaSeedHeadlessRunner {
         List<File> hostParquets = resolveHostParquets(libs, params, resultDir, diannExe, cb, condaPrefix);
         String[] finalLibs = DiaHostLibrarySupport.finalSearchLibraries(combinedSpeclib, hostParquets, combinedDir,
                 DiaMarkerHeadlessRunner.libraryBuildPar(params), diannExe, cb, condaPrefix);
+        DiannReportedQuant.prepare(combinedDir, params, prMatrix, combinedParquet, pgMatrix);
 
         if (!prMatrix.exists() || !combinedParquet.exists()) {
             cb.onMessage(TASK_NAME + ": running DIA-NN quant with the combined library"
@@ -378,6 +380,7 @@ public final class DiaSeedHeadlessRunner {
         if (!combinedParquet.exists()) throw new IOException("Combined quant did not produce: " + combinedParquet.getAbsolutePath());
         if (!prMatrix.exists()) throw new IOException("Combined quant did not produce: " + prMatrix.getAbsolutePath());
         if (!pgMatrix.exists()) throw new IOException("Combined quant did not produce: " + pgMatrix.getAbsolutePath());
+        DiannReportedQuant.record(combinedDir, params);
 
         // Step 7: post-analysis + report under seed_focus / seed_comprehensive.
         File gtdbNcbi = null;
@@ -466,6 +469,7 @@ public final class DiaSeedHeadlessRunner {
         }
         String[] directLibs = DiaHostLibrarySupport.finalSearchLibraries(seedForSearch, hostParquets, combinedDir,
                 DiaMarkerHeadlessRunner.libraryBuildPar(params), diannExe, cb, condaPrefix);
+        DiannReportedQuant.prepare(combinedDir, params, prMatrix, combinedParquet, pgMatrix);
         if (!prMatrix.exists() || !combinedParquet.exists()) {
             cb.onMessage(task + ": searching the seed library against DIA files (quantification)"
                     + (hostParquets.isEmpty() ? "" : " together with the host library"));
@@ -483,6 +487,7 @@ public final class DiaSeedHeadlessRunner {
         if (!combinedParquet.exists()) throw new IOException("Seed direct search did not produce: " + combinedParquet.getAbsolutePath());
         if (!prMatrix.exists()) throw new IOException("Seed direct search did not produce: " + prMatrix.getAbsolutePath());
         if (!pgMatrix.exists()) throw new IOException("Seed direct search did not produce: " + pgMatrix.getAbsolutePath());
+        DiannReportedQuant.record(combinedDir, params);
 
         DiaMagPostAnalysisTsvExporter.exportSeed(resultDir, magDb, combinedParquet, prMatrix,
                 gtdbNcbiMapping(), funcDbFile, params.getMicroDb(), params.getQuantitativeMode(), cb,
@@ -766,7 +771,7 @@ public final class DiaSeedHeadlessRunner {
         diannPar.setThreads(threads);
         diannPar.setMatrices(true);
         diannPar.setRelaxed_prot_inf(true);
-        diannPar.setReanalyse(true);
+        DiannReportedQuant.apply(diannPar, params);
         diannPar.setExportDecoy(true);
         return diannPar;
     }
