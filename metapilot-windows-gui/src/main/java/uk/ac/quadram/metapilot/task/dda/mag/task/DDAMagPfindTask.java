@@ -1481,7 +1481,6 @@ public class DDAMagPfindTask extends MetaPilotMagTask {
 			String scanKey = psm.getFileName() + "_" + psm.getScan();
 			if (rtMap.containsKey(scanKey)) {
 				psm.setRt(rtMap.get(scanKey));
-				msmsWriter.addPFindPSM(psm);
 			}
 			msmsWriter.addPFindPSM(psm);
 		}
