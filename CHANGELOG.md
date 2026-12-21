@@ -2,6 +2,12 @@
 
 All notable user-facing changes to MetaPilot are documented here.
 
+## Unreleased
+
+### Fixed
+
+- **DDA MAG pFind (Windows GUI) wrote each decoy PSM twice to `combined/psms.tsv`.** A decoy with a retention time was added once inside the retention-time check and again after it. Post-analysis keeps decoy PSMs in the protein and genome counts for the genome FDR, so GUI runs counted decoys twice and gated genomes more strictly than `pfind-mag` on the command line, which already wrote each decoy once. The GUI now matches the CLI. An existing `psms.tsv` is reused as it is: delete `combined/psms.tsv` (and the post-analysis outputs after it) to rebuild a finished result.
+
 ## 1.2.1 - 2026-12-09
 
 Follows the released 1.2.0. Existing parameter files and finished result folders stay valid. New controls keep the previous behaviour unless they are changed.
