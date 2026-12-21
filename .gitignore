@@ -26,3 +26,6 @@ tests/
 # Local clustering benchmarks and sample-analysis outputs
 /representative_*.tsv
 /species_overlap_*/
+
+# Eclipse workspace metadata (local to each machine)
+/.metadata/
